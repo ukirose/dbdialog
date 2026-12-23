@@ -14,6 +14,14 @@ import { expect, type Page, test } from '@playwright/test';
 const file = process.env.DBDIALOG_E2E_FILE as string;
 const original = readFileSync('test/fixtures/library.sql', 'utf8');
 const read = () => readFileSync(file, 'utf8');
+/** The layout file; empty while it is not there, or only half written. */
+const savedLayout = (): { tables?: Record<string, { w?: number }>; routes?: object } => {
+  try {
+    return JSON.parse(readFileSync(`${file}.layout.json`, 'utf8'));
+  } catch {
+    return {};
+  }
+};
 
 test.beforeEach(async ({ page }) => {
   // Every test starts from the fixture, whatever the previous one wrote, in IE.
@@ -353,12 +361,7 @@ test('a box keeps the width it is dragged to, in the layout file', async ({ page
   await page.mouse.down();
   await page.mouse.move(grip.x + grip.width / 2 + 120, grip.y + grip.height / 2, { steps: 8 });
   await page.mouse.up();
-  const layout = `${file}.layout.json`;
-  await expect
-    .poll(() =>
-      existsSync(layout) ? JSON.parse(readFileSync(layout, 'utf8')).tables.tenants?.w : 0,
-    )
-    .toBeGreaterThan(w0);
+  await expect.poll(() => savedLayout().tables?.tenants?.w ?? 0).toBeGreaterThan(w0);
 });
 
 /** Points along every line that fall inside a box (its border excluded), as "line in box". */
@@ -395,14 +398,7 @@ test('the automatic layout routes every line around the boxes, and keeps it afte
 }) => {
   await page.getByRole('button', { name: 'Auto layout' }).click();
   await page.getByRole('alertdialog').getByRole('button', { name: 'Auto layout' }).click();
-  const layout = `${file}.layout.json`;
-  await expect
-    .poll(() =>
-      existsSync(layout)
-        ? Object.keys(JSON.parse(readFileSync(layout, 'utf8')).routes ?? {}).length
-        : 0,
-    )
-    .toBeGreaterThan(10);
+  await expect.poll(() => Object.keys(savedLayout().routes ?? {}).length).toBeGreaterThan(10);
   await page.waitForTimeout(600);
   expect(await linesBehindBoxes(page)).toEqual([]);
   await page.reload();
@@ -650,6 +646,60 @@ test('a comment on a row goes to the agent, whose answer shows on its pin', asyn
   await expect(row.locator('.pin')).toHaveCount(0);
   await expect(card).toHaveCount(0);
   await clearThreads(page);
+});
+
+test('the page fits a narrow window: nothing runs past it, or under the bar', async ({ page }) => {
+  await clearThreads(page);
+  await api(page, '/api/threads', { spot: { table: null, column: null, fk: null }, text: 'x' });
+  await expect(page.getByRole('button', { name: 'Discussion 1' })).toBeVisible();
+  const faults = () =>
+    page.evaluate(() => {
+      const box = (s: string) => document.querySelector(s)?.getBoundingClientRect() as DOMRect;
+      const bar = box('.canvas-toolbar');
+      const under = (r: DOMRect) =>
+        r.left < bar.right && r.right > bar.left && r.top < bar.bottom && r.bottom > bar.top;
+      return {
+        past: document.documentElement.scrollWidth - innerWidth,
+        bar: bar.left < box('.canvas').left || bar.right > box('.canvas').right,
+        map: under(box('.react-flow__minimap')),
+        credit: under(box('.react-flow__attribution')),
+      };
+    });
+  for (const width of [1600, 1280, 960, 640]) {
+    await page.setViewportSize({ width, height: 800 });
+    await expect.poll(faults).toEqual({ past: 0, bar: false, map: false, credit: false });
+  }
+  await clearThreads(page);
+});
+
+test('the whole diagram shows above the bar at the bottom', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 400 });
+  await page.getByRole('button', { name: 'Fit view' }).click();
+  const lowest = () =>
+    page
+      .locator('.react-flow__node')
+      .evaluateAll((els) => Math.max(...els.map((el) => el.getBoundingClientRect().bottom)));
+  const bar = await page.locator('.canvas-toolbar').boundingBox();
+  await expect.poll(lowest).toBeLessThan(bar?.y ?? 0);
+});
+
+test('a dialog covers the bar at the bottom', async ({ page }) => {
+  await page.getByRole('button', { name: 'Auto layout' }).click();
+  await expect(page.getByRole('alertdialog')).toBeVisible();
+  const barIsOnTop = await page.locator('.canvas-toolbar').evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    return el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+  });
+  expect(barIsOnTop).toBe(false);
+});
+
+test('the map shows only while a box is out of sight', async ({ page }) => {
+  const map = page.locator('.react-flow__minimap');
+  await expect(map).toBeHidden();
+  await page.locator('.zoom-level').click(); // back to 100%
+  await expect(map).toBeVisible();
+  await page.getByRole('button', { name: 'Fit view' }).click();
+  await expect(map).toBeHidden();
 });
 
 test('the card stays while the user types, whatever the agent does meanwhile', async ({ page }) => {

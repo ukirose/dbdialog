@@ -38,18 +38,29 @@ body {
   color: var(--fgColor-muted);
 }
 
-/* ---------- Top bar ---------- */
+/* ---------- Top bar ----------
+   One line; in a narrow window the buttons go to a second one, together. */
 
 .appbar {
   display: flex;
   flex: none;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--base-size-12);
-  height: 48px;
-  padding: 0 var(--base-size-16);
+  align-content: center;
+  gap: var(--base-size-8) var(--base-size-12);
+  min-height: 48px;
+  padding: 9px var(--base-size-16);
   background: var(--bgColor-default);
   border-bottom: var(--borderWidth-thin) solid var(--borderColor-default);
   white-space: nowrap;
+}
+
+.appbar-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--base-size-8) var(--base-size-12);
+  margin-left: auto;
 }
 
 .appbar-brand {
@@ -111,7 +122,8 @@ body {
 
 .search {
   position: relative;
-  width: min(340px, 28vw);
+  flex: 1 1 180px;
+  max-width: 340px;
   margin-left: var(--base-size-8);
 }
 
@@ -186,6 +198,8 @@ body {
   position: relative;
   flex: 1;
   min-width: 0;
+  container-type: inline-size;
+  isolation: isolate; /* its bar stays under dialogs, menus and comments */
 }
 
 .panel {
@@ -231,21 +245,50 @@ body {
   color: var(--fgColor-muted);
 }
 
+.react-flow__minimap.is-idle {
+  visibility: hidden;
+}
+
+/* No room beside the bar: the map goes above it, or away, and the credit to the top. */
+@container (max-width: 960px) {
+  .react-flow__minimap {
+    margin-bottom: 64px;
+  }
+}
+
+@container (max-width: 760px) {
+  .react-flow__panel.react-flow__attribution {
+    top: 0;
+    bottom: auto;
+  }
+}
+
+@container (max-width: 600px) {
+  .react-flow__minimap {
+    display: none;
+  }
+}
+
 .canvas-toolbar {
   position: absolute;
+  right: 0;
   bottom: 16px;
-  left: 50%;
+  left: 0;
   z-index: 5;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
+  justify-content: center;
   gap: 2px;
+  width: fit-content;
+  max-width: calc(100% - 32px);
+  margin: 0 auto;
   padding: 4px;
   white-space: nowrap;
   background: var(--overlay-bgColor);
   border: var(--borderWidth-thin) solid var(--borderColor-default);
   border-radius: var(--borderRadius-large);
   box-shadow: var(--shadow-floating-small);
-  transform: translateX(-50%);
 }
 
 .canvas-toolbar-sep {
