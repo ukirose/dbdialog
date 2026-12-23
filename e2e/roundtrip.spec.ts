@@ -675,6 +675,15 @@ test('the page fits a narrow window: nothing runs past it, or under the bar', as
   await clearThreads(page);
 });
 
+test('the map shows only while a box is out of sight', async ({ page }) => {
+  const map = page.locator('.react-flow__minimap');
+  await expect(map).toBeHidden();
+  await page.locator('.zoom-level').click(); // back to 100%
+  await expect(map).toBeVisible();
+  await page.getByRole('button', { name: 'Fit view' }).click();
+  await expect(map).toBeHidden();
+});
+
 test('the card stays while the user types, whatever the agent does meanwhile', async ({ page }) => {
   await clearThreads(page);
   const spot = { table: 'loans', column: 'status', fk: null };

@@ -244,6 +244,10 @@ body {
   color: var(--fgColor-muted);
 }
 
+.react-flow__minimap.is-idle {
+  visibility: hidden;
+}
+
 /* No room beside the bar: the map goes above it, or away, and the credit to the top. */
 @container (max-width: 960px) {
   .react-flow__minimap {

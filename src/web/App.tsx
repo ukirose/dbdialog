@@ -19,7 +19,6 @@ import {
   type Connection,
   ConnectionMode,
   type EdgeMouseHandler,
-  MiniMap,
   type NodeMouseHandler,
   type OnNodeDrag,
   ReactFlow,
@@ -68,6 +67,7 @@ import { elkLayout, type Measured } from './diagram/elkLayout';
 import { autoLayout, nodeSize, placeNew, rowCenter } from './diagram/geometry';
 import { Markers } from './diagram/Markers';
 import { NewTableNode, type NewTableNodeType } from './diagram/NewTableNode';
+import { OverviewMap } from './diagram/OverviewMap';
 import { TableNode, type TableNodeType } from './diagram/TableNode';
 import { inferForeignKey } from './fkInference';
 import { applyDefault, chooseLang, getLang, type Lang, t } from './i18n';
@@ -1185,12 +1185,7 @@ function Diagram() {
               maxZoom={2}
             >
               <Background variant={BackgroundVariant.Dots} gap={20} size={1.2} />
-              <MiniMap
-                pannable
-                zoomable
-                position="bottom-left"
-                style={{ width: 160, height: 104 }}
-              />
+              <OverviewMap />
             </ReactFlow>
             {tables.length === 0 && !newTableAt && (
               <div className="empty">
