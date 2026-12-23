@@ -651,6 +651,18 @@ test('a comment on a row goes to the agent, whose answer shows on its pin', asyn
   await clearThreads(page);
 });
 
+test('the top bar fits a narrow window', async ({ page }) => {
+  await clearThreads(page);
+  await api(page, '/api/threads', { spot: { table: null, column: null, fk: null }, text: 'x' });
+  await expect(page.getByRole('button', { name: 'Discussion 1' })).toBeVisible();
+  for (const width of [1600, 1280, 960, 640]) {
+    await page.setViewportSize({ width, height: 800 });
+    const over = () => page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+    await expect.poll(over).toBe(0);
+  }
+  await clearThreads(page);
+});
+
 test('the card stays while the user types, whatever the agent does meanwhile', async ({ page }) => {
   await clearThreads(page);
   const spot = { table: 'loans', column: 'status', fk: null };
