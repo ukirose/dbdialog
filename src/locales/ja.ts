@@ -126,13 +126,9 @@ export const ja: Record<MessageKey, Message> = {
   'help.file': 'schema.sql を直接書き換えても、すぐに図に映ります。',
   'details.column': (p) => `列 ${p.column}`,
   'details.columns': '列の細部',
-  'details.columnsNone':
-    'この表には DEFAULT・AUTO_INCREMENT・生成列がありません。行を押すと、その列に設定できます。',
   'details.flow': '値の流れ',
-  'details.flowCount': (p) =>
-    `同じ値を運ぶ列が ${p.tables} 個の表に ${p.columns} 個あり、図で強調しています。`,
+  'details.flowCount': (p) => `${p.tables} 個の表の ${p.columns} 列`,
   'details.usedBy': 'この列を使う制約',
-  'details.fkNone': '外部キーはありません。列から、参照する先の列へ線を引くと作れます。',
   'details.copy': 'SQL をコピー',
   'details.copied': 'コピーしました',
   'fk.created': (p) => `外部キーを書き込みました：${p.fk}`,

@@ -131,13 +131,9 @@ export const en = {
   'help.file': 'Edit schema.sql directly and the diagram follows at once.',
   'details.column': (p) => `Column ${p.column}`,
   'details.columns': 'Column details',
-  'details.columnsNone':
-    'No DEFAULT, AUTO_INCREMENT or generated column in this table. Click a row to set them for that column.',
   'details.flow': 'Where the value comes from',
-  'details.flowCount': (p) =>
-    `${p.columns} columns in ${p.tables} tables carry the same value; the diagram lights them up.`,
+  'details.flowCount': (p) => `${p.columns} columns in ${p.tables} tables`,
   'details.usedBy': 'Used by',
-  'details.fkNone': 'No foreign keys. Draw a line from a column to the column it references.',
   'details.copy': 'Copy the SQL',
   'details.copied': 'Copied',
   'fk.created': (p) => `Foreign key written: ${p.fk}`,
