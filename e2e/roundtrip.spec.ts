@@ -184,6 +184,7 @@ test('the page starts in English and remembers a switch to Japanese', async ({ p
   );
   await page.getByRole('combobox', { name: 'language' }).selectOption('ja');
   await expect(page.getByRole('button', { name: '表を追加' })).toBeVisible();
+  await expect(page.locator('html')).toHaveAttribute('lang', 'ja');
   // The boxes are re-drawn in the new language too.
   await expect(node(page, 'members').locator('.mark-fk')).toHaveAttribute('data-tip', /^外部キー/);
   await page.reload();
@@ -784,4 +785,41 @@ test('a pin does not widen its box, so the lines keep their way', async ({ page 
   await expect(node(page, 'loans').locator('.pin')).toHaveText('2');
   expect(await width()).toBe(before);
   await clearThreads(page);
+});
+
+test('a pin stays large in a small diagram, with the menu of its row beside it', async ({
+  page,
+}) => {
+  await clearThreads(page);
+  await api(page, '/api/threads', {
+    spot: { table: 'loans', column: 'status', fk: null },
+    text: 'x',
+  });
+  const row = node(page, 'loans').locator('.trow[data-column="status"]');
+  await expect(row.locator('.pin')).toBeVisible();
+  await expect(async () => {
+    await page.getByRole('button', { name: 'Zoom out' }).click();
+    await expect(page.locator('.zoom-level')).toHaveText(/^[12]\d%$/, { timeout: 400 });
+  }).toPass();
+  await expect
+    .poll(async () => (await row.locator('.pin').boundingBox())?.width)
+    .toBeGreaterThan(14);
+  await row.hover();
+  await row.locator('.row-menu').click();
+  await expect(page.getByRole('menuitem', { name: 'Comment to the agent…' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await clearThreads(page);
+});
+
+test('the keyboard reaches the menu of each row of the chosen box', async ({ page }) => {
+  const box = node(page, 'loans');
+  await box.focus();
+  await page.keyboard.press('Enter');
+  await expect(box.locator('.tnode.is-selected')).toBeVisible();
+  await page.keyboard.press('Tab');
+  await expect(box.locator('.thead-menu')).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(box.locator('.row-menu').first()).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('menuitem', { name: 'Comment to the agent…' })).toBeVisible();
 });

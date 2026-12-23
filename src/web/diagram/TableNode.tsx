@@ -8,7 +8,7 @@ import {
   TrashIcon,
   XIcon,
 } from '@primer/octicons-react';
-import { Handle, type Node, type NodeProps, Position } from '@xyflow/react';
+import { Handle, type Node, type NodeProps, Position, useStore } from '@xyflow/react';
 import {
   type KeyboardEvent,
   memo,
@@ -62,27 +62,44 @@ export function textWidth(s: string): number {
   return w;
 }
 
-/** Comments or suggested edits are here; it opens them. */
-function PinButton(props: {
+/** A pin is never drawn smaller than this part of its size, however small the diagram is. */
+const PIN_LEAST = 0.75;
+
+/**
+ * The pin of a row or of a box: comments or suggested edits are here, and it
+ * opens them. The "…" of a row stands beside it, and grows with it.
+ */
+function PinPlace(props: {
   table: string;
   column: string | null;
   pin: Pin | undefined;
   act: DiagramActions;
+  children?: React.ReactNode;
 }) {
   const { pin } = props;
-  if (!pin) return null;
-  const Icon = pin.suggestion ? FileDiffIcon : CommentIcon;
-  const label = t(pin.answered ? 'talk.pinAnswered' : 'talk.pin', { n: pin.count });
+  // In steps, so that pins are not drawn again at every frame of a zoom.
+  const grow = useStore((s) =>
+    pin ? Math.max(1, Math.round((PIN_LEAST / s.transform[2]) * 4) / 4) : 1,
+  );
+  const Icon = pin?.suggestion ? FileDiffIcon : CommentIcon;
+  const label = pin && t(pin.answered ? 'talk.pinAnswered' : 'talk.pin', { n: pin.count });
   return (
-    <button
-      type="button"
-      className={`pin nodrag${pin.answered ? ' is-answered' : ''}`}
-      aria-label={`${label}: ${props.column ?? props.table}`}
-      data-tip={label}
-      onClick={(e) => props.act.talk(e.currentTarget, tableSpot(props.table, props.column), false)}
-    >
-      {pin.count > 1 ? pin.count : <Icon size={12} />}
-    </button>
+    <span className="pin-place" style={grow > 1 ? { transform: `scale(${grow})` } : undefined}>
+      {pin && (
+        <button
+          type="button"
+          className={`pin nodrag${pin.answered ? ' is-answered' : ''}`}
+          aria-label={`${label}: ${props.column ?? props.table}`}
+          data-tip={label}
+          onClick={(e) =>
+            props.act.talk(e.currentTarget, tableSpot(props.table, props.column), false)
+          }
+        >
+          {pin.count > 1 ? pin.count : <Icon size={12} />}
+        </button>
+      )}
+      {props.children}
+    </span>
   );
 }
 
@@ -298,15 +315,16 @@ function Row(props: {
         {allowsNull(c) && (data.notation === 'idef1x' ? <OptionalNote /> : <NullMark />)}
       </span>
       <span className="cell cell-menu">
-        <PinButton table={tbl.name} column={c.name} pin={data.pins[c.name]} act={act} />
-        <button
-          type="button"
-          className="icon-button row-menu nodrag"
-          aria-label={t('menu.column', { column: c.name })}
-          onClick={(e) => act.openMenu(e.currentTarget, tbl.name, c.name)}
-        >
-          <KebabHorizontalIcon size={14} />
-        </button>
+        <PinPlace table={tbl.name} column={c.name} pin={data.pins[c.name]} act={act}>
+          <button
+            type="button"
+            className="icon-button row-menu nodrag"
+            aria-label={t('menu.column', { column: c.name })}
+            onClick={(e) => act.openMenu(e.currentTarget, tbl.name, c.name)}
+          >
+            <KebabHorizontalIcon size={14} />
+          </button>
+        </PinPlace>
       </span>
       <Handle type="source" position={Position.Right} id={`r:${c.name}`} className="thandle" />
     </div>
@@ -540,7 +558,9 @@ export const TableNode = memo(function TableNode({ data, selected }: NodeProps<T
               {data.problems}
             </span>
           )}
-          <PinButton table={tbl.name} column={null} pin={data.pins['']} act={act} />
+          {data.pins[''] && (
+            <PinPlace table={tbl.name} column={null} pin={data.pins['']} act={act} />
+          )}
           <button
             type="button"
             className="icon-button thead-menu nodrag"

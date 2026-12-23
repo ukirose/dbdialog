@@ -260,7 +260,7 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
-/* A switch of the bar itself (Comments); the notation segments keep Primer's look. */
+/* A switch of the bar itself (Descriptions); the notation segments keep Primer's look. */
 .canvas-toolbar > button[aria-pressed="true"] {
   --button-default-fgColor-rest: var(--fgColor-accent);
   --button-invisible-iconColor-rest: var(--fgColor-accent);
@@ -534,9 +534,19 @@ body {
   visibility: hidden;
 }
 
-.trow:hover .row-menu,
-.row-menu:focus-visible {
+/* In the chosen box Tab goes from "…" to "…"; each shows while it has the focus. */
+:where(.tnode.is-selected) .row-menu {
   visibility: visible;
+  opacity: 0;
+}
+
+.row-menu:focus-visible {
+  opacity: 1;
+}
+
+.trow:hover .row-menu {
+  visibility: visible;
+  opacity: 1;
 }
 
 .cell-input {
@@ -1406,6 +1416,7 @@ body {
 
 /* ---------- Comments and suggested edits ---------- */
 
+/* An outline while it is open, solid once the agent has answered. */
 .pin {
   display: inline-grid;
   flex: none;
@@ -1417,8 +1428,8 @@ body {
   font: inherit;
   font-size: 11px;
   font-weight: var(--base-text-weight-semibold);
-  background: var(--bgColor-accent-muted);
-  border: 0;
+  background: var(--bgColor-default);
+  border: var(--borderWidth-thin) solid var(--borderColor-accent-emphasis);
   border-radius: 9px 9px 9px 2px;
   cursor: pointer;
 }
@@ -1429,30 +1440,37 @@ body {
   background: var(--bgColor-accent-emphasis);
 }
 
-/* On a row the pin takes the place of the "…" (a right-click opens its menu
-   all the same): a box that grew with its pins would run into its lines. */
-.cell-menu {
-  position: relative;
+/* When the diagram is small it grows out of the box or the row it is in. */
+.pin-place {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  transform-origin: left center;
 }
 
-.cell-menu .pin {
+/* On a row it stands at the right end, with the "…" on its left, over the NULL
+   mark: a box that grew with its pins would run into its lines. */
+.cell-menu {
+  position: relative;
+  width: 30px;
+}
+
+.cell-menu .pin-place {
   position: absolute;
-  top: 50%;
-  left: 4px;
-  transform: translateY(-50%);
+  right: 4px;
+  z-index: 1;
+  flex-direction: row-reverse;
+  transform-origin: right center;
 }
 
 .cell-menu .pin ~ .row-menu {
-  visibility: visible;
-  opacity: 0;
-  pointer-events: none;
+  background: var(--bgColor-default);
+  box-shadow: -4px 0 4px var(--bgColor-default);
 }
 
-.cell-menu .pin ~ .row-menu:focus-visible {
-  position: relative;
-  z-index: 1;
-  background: var(--bgColor-default);
-  opacity: 1;
+.is-chosen .pin ~ .row-menu {
+  background: linear-gradient(var(--bgColor-accent-muted) 0 0) var(--bgColor-default);
+  box-shadow: none;
 }
 
 /* View mode: what edits is out of sight; the dots stay in place, lines are measured from them. */
@@ -1505,7 +1523,7 @@ body {
   max-height: 200px;
   margin: 0 0 8px;
   padding: 4px 0;
-  overflow: auto;
+  overflow-y: auto;
   font-family: var(--fontStack-monospace);
   font-size: 11px;
   line-height: 18px;
@@ -1513,11 +1531,12 @@ body {
   border-radius: var(--borderRadius-medium);
 }
 
+/* A long line goes on under itself, not under its sign. */
 .talk-diff > div {
-  width: max-content;
-  min-width: 100%;
-  padding: 0 8px;
-  white-space: pre;
+  padding: 0 8px 0 calc(8px + 2ch);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  text-indent: -2ch;
 }
 
 .talk-diff .is-add {
@@ -1559,6 +1578,11 @@ body {
 
 .composer {
   margin-top: 8px;
+}
+
+/* Its icon stands under the buttons, not its unseen edge. */
+.talk-new {
+  margin-left: -8px;
 }
 
 .composer-foot {
@@ -1656,10 +1680,6 @@ body {
 .toast .toast-icon {
   flex: none;
   margin-top: 6px;
-}
-
-.toast.is-info .toast-icon {
-  color: var(--fgColor-success);
 }
 
 .toast-text {

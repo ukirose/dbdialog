@@ -24,6 +24,12 @@ export interface ThreadActions {
   clear(): Promise<boolean>;
 }
 
+/** Without the indentation that all lines share: the card is narrow. */
+function dedent(lines: string[]): string[] {
+  const indents = lines.filter((s) => s.trim()).map((s) => s.length - s.trimStart().length);
+  return lines.map((s) => s.slice(Math.min(...indents)));
+}
+
 /** Text typed and not sent, by place: closing the card by a stray click keeps it. */
 const drafts = new Map<string, string>();
 
@@ -101,6 +107,7 @@ function ThreadBody(props: {
   const [replying, setReplying] = useState(drafts.has(`#${x.id}`));
   const input = useRef<HTMLTextAreaElement>(null);
   const canReply = !x.closed || x.closed === 'resolved';
+  const diff = dedent((x.diff ?? []).map((d) => d.text));
   return (
     <section className="talk-thread" data-thread={x.id}>
       <div className="talk-spot">
@@ -111,9 +118,9 @@ function ThreadBody(props: {
       </div>
       {x.diff && (
         <pre className="talk-diff">
-          {x.diff.map((d) => (
+          {x.diff.map((d, i) => (
             <div key={`${d.sign}${d.line}`} className={d.sign === '+' ? 'is-add' : 'is-del'}>
-              {d.sign} {d.text}
+              {d.sign} {diff[i]}
             </div>
           ))}
         </pre>
@@ -253,6 +260,7 @@ export function TalkCard(props: {
             <Button
               size="small"
               variant="invisible"
+              className="talk-new"
               leadingVisual={PlusIcon}
               onClick={() => {
                 setComposing(true);
@@ -280,9 +288,8 @@ export function ThreadList(props: {
   const item = (x: ViewThread) => {
     // The last word; a suggestion without one is known by the first line it writes.
     const lines = (x.diff ?? []).filter((d) => d.text.trim());
-    const text =
-      x.messages.findLast((m) => m.text)?.text ??
-      (lines.find((d) => d.sign === '+') ?? lines[0])?.text.trim();
+    const said = x.messages.findLast((m) => m.text)?.text;
+    const sql = (lines.find((d) => d.sign === '+') ?? lines[0])?.text.trim();
     return (
       <li key={x.id}>
         <button
@@ -297,7 +304,7 @@ export function ThreadList(props: {
           )}
           <span className="talk-row-main">
             <span className="talk-row-spot mono">{spotText(x.spot)}</span>
-            <span className="talk-row-text">{text}</span>
+            <span className={`talk-row-text${said ? '' : ' mono'}`}>{said ?? sql}</span>
           </span>
           {x.closed ? (
             <span className="hint">{t(`talk.${x.closed}`)}</span>

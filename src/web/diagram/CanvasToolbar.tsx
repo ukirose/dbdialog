@@ -1,5 +1,5 @@
 import {
-  CommentIcon,
+  NoteIcon,
   ScreenFullIcon,
   WorkflowIcon,
   ZoomInIcon,
@@ -15,7 +15,7 @@ const NOTATIONS: { value: Notation; label: string }[] = [
   { value: 'idef1x', label: 'IDEF1X' },
 ];
 
-/** The floating bar at the bottom of the canvas: zoom, fit, automatic layout, comments, notation. */
+/** The floating bar at the bottom of the canvas: zoom, fit, automatic layout, descriptions, notation. */
 export function CanvasToolbar(props: {
   showComments: boolean;
   onToggleComments: () => void;
@@ -69,11 +69,11 @@ export function CanvasToolbar(props: {
       <Button
         size="small"
         variant="invisible"
-        leadingVisual={CommentIcon}
+        leadingVisual={NoteIcon}
         aria-pressed={props.showComments}
         onClick={props.onToggleComments}
       >
-        {t('toolbar.comments')}
+        {t('toolbar.descriptions')}
       </Button>
       <span className="canvas-toolbar-sep" aria-hidden="true" />
       <span className="canvas-toolbar-label" aria-hidden="true">
