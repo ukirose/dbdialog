@@ -199,6 +199,7 @@ body {
   flex: 1;
   min-width: 0;
   container-type: inline-size;
+  isolation: isolate; /* its bar stays under dialogs, menus and comments */
 }
 
 .panel {

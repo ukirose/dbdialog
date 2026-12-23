@@ -81,7 +81,11 @@ import { valueFlow } from './valueFlow';
 
 const nodeTypes = { table: TableNode, newTable: NewTableNode };
 const edgeTypes = { fk: FkEdge, selfLoop: SelfLoopEdge };
-const FIT = { padding: 0.15, duration: 300 };
+/** Room around the whole diagram: at the bottom, for the bar, which has more lines in a narrow window. */
+const around = (canvas: HTMLElement | null) => {
+  const bar = canvas?.querySelector('.canvas-toolbar')?.clientHeight ?? 0;
+  return { x: 0.15, top: 0.15, bottom: `${bar + 32}px` } as const;
+};
 /** The id of the box of a table being written; no table name can contain U+0000. */
 const NEW_TABLE = '\u0000new table';
 type AnyNode = TableNodeType | NewTableNodeType;
@@ -616,7 +620,7 @@ function Diagram() {
     fitted.current = true;
     const showAll = () =>
       setTimeout(() => {
-        flow.fitView({ padding: 0.15 });
+        flow.fitView({ padding: around(canvas.current) });
         setReady(true);
       }, 60);
     // Opened with no saved layout: lay it out properly once the boxes are measured.
@@ -961,6 +965,10 @@ function Diagram() {
   const goTo = (table: string) =>
     flow.fitView({ nodes: [{ id: table }], duration: 300, maxZoom: 1.2, padding: 0.6 });
 
+  const showAll = () => {
+    flow.fitView({ padding: around(canvas.current), duration: 300 });
+  };
+
   const relayout = async () => {
     const ok = await confirmDialog({
       title: t('toolbar.relayout'),
@@ -969,7 +977,7 @@ function Diagram() {
     });
     if (!ok) return;
     await layoutNow();
-    setTimeout(() => flow.fitView(FIT), 60);
+    setTimeout(showAll, 60);
   };
 
   const addTable = () => {
@@ -1201,7 +1209,7 @@ function Diagram() {
             <CanvasToolbar
               showComments={showComments}
               onToggleComments={() => setShowComments((v) => !v)}
-              onFit={() => flow.fitView(FIT)}
+              onFit={showAll}
               onRelayout={viewing ? null : relayout}
               notation={notation}
               onNotation={changeNotation}
