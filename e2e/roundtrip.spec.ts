@@ -702,8 +702,11 @@ test('in the comment mode a click comments on what it hits, whatever it is, and 
   // No click chose a table or opened a field.
   await row.locator('.cell-type').dblclick();
   await expect(page.locator('.tnode.is-selected, .cell-input')).toHaveCount(0);
-  await page.keyboard.press('Escape'); // the card
-  await page.keyboard.press('Escape'); // the mode
+  // One Escape for the card, one for the mode.
+  await page.keyboard.press('Escape');
+  await expect(card).toHaveCount(0);
+  await expect(mode).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('Escape');
   await expect(mode).toHaveAttribute('aria-pressed', 'false');
   await row.locator('.cell-type').click();
   await expect(node(page, 'loans').locator('.tnode.is-selected')).toBeVisible();

@@ -305,15 +305,15 @@ function Diagram() {
     const key = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey || cardOpen) return;
       const el = e.target as HTMLElement;
-      const typing =
+      const elsewhere =
         /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) || el.closest('[role=menu], [role=dialog]');
-      if (e.key === 'Escape' ? commenting : e.key === 'c' && !typing) {
-        e.preventDefault();
-        toggleCommenting();
-      }
+      if (elsewhere || !(e.key === 'Escape' ? commenting : e.key === 'c')) return;
+      e.preventDefault();
+      toggleCommenting();
     };
-    window.addEventListener('keydown', key);
-    return () => window.removeEventListener('keydown', key);
+    // Before the card hears of it: the Escape that closes it does not end the mode too.
+    window.addEventListener('keydown', key, true);
+    return () => window.removeEventListener('keydown', key, true);
   }, [commenting, cardOpen, toggleCommenting]);
 
   const threads = useMemo(() => state?.threads ?? [], [state]);
