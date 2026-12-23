@@ -5,11 +5,10 @@ export function OverviewMap() {
   const needed = useStore((s) => {
     const [x, y, zoom] = s.transform;
     return [...s.nodeLookup.values()].some(({ internals, measured }) => {
-      const left = x + internals.positionAbsolute.x * zoom;
-      const top = y + internals.positionAbsolute.y * zoom;
-      const right = left + (measured.width ?? 0) * zoom;
-      const bottom = top + (measured.height ?? 0) * zoom;
-      return left < 0 || top < 0 || right > s.width || bottom > s.height;
+      // By its middle: a box that is only cut at the edge needs no map.
+      const cx = x + (internals.positionAbsolute.x + (measured.width ?? 0) / 2) * zoom;
+      const cy = y + (internals.positionAbsolute.y + (measured.height ?? 0) / 2) * zoom;
+      return cx < 0 || cy < 0 || cx > s.width || cy > s.height;
     });
   });
   return (
