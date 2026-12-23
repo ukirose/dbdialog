@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { parseSchema } from '../src/core/parser';
 import { describeSelection, selectionSpot } from '../src/core/selection';
-import { selectionContext } from '../src/server/hook';
+import { hookContext } from '../src/server/hook';
 import { createApp, listen } from '../src/server/http';
 import { announce, announced } from '../src/server/registry';
 import { SchemaFile } from '../src/server/state';
@@ -95,23 +95,23 @@ describe('dbdialog hook', () => {
 
   it('tells each agent session about a selection once, with the path from its folder', async () => {
     await select({ table: 'loans', column: 'status', fkId: null });
-    const first = await selectionContext({ cwd: project, session_id: 'a' });
+    const first = await hookContext({ cwd: project, session_id: 'a' });
     expect(first.split('\n')[0]).toMatch(
       /^Selected in DBdialog: docs\/schema\.sql line \d+ \(column status of table loans\)$/,
     );
-    expect(await selectionContext({ cwd: project, session_id: 'a' })).toBe('');
+    expect(await hookContext({ cwd: project, session_id: 'a' })).toBe('');
     // Another session has not been told yet.
-    expect(await selectionContext({ cwd: project, session_id: 'b' })).toBe(first);
+    expect(await hookContext({ cwd: project, session_id: 'b' })).toBe(first);
     // A new selection is told again; nothing selected tells nothing.
     await select({ table: 'tenants', column: null, fkId: null });
-    expect(await selectionContext({ cwd: project, session_id: 'a' })).toContain('(table tenants)');
+    expect(await hookContext({ cwd: project, session_id: 'a' })).toContain('(table tenants)');
     await select(null);
-    expect(await selectionContext({ cwd: project, session_id: 'c' })).toBe('');
+    expect(await hookContext({ cwd: project, session_id: 'c' })).toBe('');
   });
 
   it('asks only the servers showing a schema inside the session folder', async () => {
     await select({ table: 'tenants', column: null, fkId: null });
-    expect(await selectionContext({ cwd: join(home, 'elsewhere'), session_id: 'd' })).toBe('');
+    expect(await hookContext({ cwd: join(home, 'elsewhere'), session_id: 'd' })).toBe('');
   });
 
   it('forgets servers that are gone', () => {

@@ -2,6 +2,7 @@
 // by context, so the boxes (memoized) re-render only when their own data changes.
 
 import { createContext } from 'react';
+import type { ThreadSpot } from '../../core/threads';
 import type { ViewKey } from '../../core/view';
 
 /** A cell that can be edited in place. */
@@ -34,6 +35,8 @@ export interface DiagramActions {
   ): void;
   /** The "…" menu of a row (column) or of the box itself (column null). */
   openMenu(anchor: HTMLElement, table: string, column: string | null): void;
+  /** Opens the card of a place's comments beside `anchor`; `compose` starts a new one. */
+  talk(anchor: HTMLElement, spot: ThreadSpot, compose: boolean): void;
   /** Opens the row for typing a new column, after `after` (null: at the end). */
   openColumnDraft(table: string, after: string | null): void;
   /** Writes a new column; resolves to true when it was written. */

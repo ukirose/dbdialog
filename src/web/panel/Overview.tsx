@@ -3,6 +3,7 @@
 // legend and how-to moved to the "?" in the top bar.
 
 import { AlertIcon, CheckCircleIcon } from '@primer/octicons-react';
+import type { ReactNode } from 'react';
 import type { Notation, ViewDiagnostic, ViewSchema } from '../../core/view';
 import { type EndKind, markerId } from '../diagram/Markers';
 import {
@@ -24,6 +25,8 @@ export function Overview(props: {
   schema: ViewSchema;
   diagText: (d: ViewDiagnostic) => string;
   onJump: (d: ViewDiagnostic) => void;
+  /** The comments, under the warnings. */
+  children?: ReactNode;
 }) {
   const { schema } = props;
   const problems = schema.diagnostics.filter((d) => d.severity !== 'info');
@@ -39,6 +42,7 @@ export function Overview(props: {
         {problems.length === 0 && <p className="hint">{t('overview.noProblems')}</p>}
         <Diagnostics list={problems} diagText={props.diagText} onJump={props.onJump} />
       </section>
+      {props.children}
       {(notes.length > 0 || schema.otherStatements.length > 0) && (
         <section className="section">
           <h3 className="section-title">{t('overview.other')}</h3>
@@ -116,7 +120,7 @@ function ArrowSample() {
 /** What the marks and lines on the diagram mean, and how to edit. Opened from "?". */
 export function Help({ notation }: { notation: Notation }) {
   const idef = notation === 'idef1x';
-  const entry = (sample: React.ReactNode, text: string) => (
+  const entry = (sample: ReactNode, text: string) => (
     <>
       <dt>{sample}</dt>
       <dd>{text}</dd>
@@ -172,6 +176,7 @@ export function Help({ notation }: { notation: Notation }) {
         <li>{t('help.menu')}</li>
         <li>{t('help.line')}</li>
         <li>{t('help.details')}</li>
+        <li>{t('help.talk')}</li>
         <li>{t('help.file')}</li>
       </ul>
     </div>

@@ -2,8 +2,9 @@
 // dbdialog <schema.sql>: serves a live ER diagram of the file and writes the
 // diagram's edits back into it. `dbdialog lint` and `dbdialog mermaid` are
 // the same model for agents and CI; `dbdialog snapshot` saves the agent view
-// (the graph of the tables) as a picture; `dbdialog hook` tells an agent what
-// is selected on the diagram.
+// (the graph of the tables) as a picture; `dbdialog comments` is the agent's
+// side of the comments on the diagram, and `dbdialog hook` hands them over with
+// what is selected there.
 
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -14,7 +15,8 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import pkg from '../../package.json' with { type: 'json' };
 import { lintCommand, mermaidCommand } from './commands';
-import { selectionContext } from './hook';
+import { commentsCommand } from './comments';
+import { hookContext } from './hook';
 import { createApp, listen, readTree, TYPES } from './http';
 import { announce } from './registry';
 import { findChrome, snapshot } from './snapshot';
@@ -29,8 +31,14 @@ const HELP = `Usage:
                                        tables, their primary keys and where the pattern
                                        breaks (types, NULL and constraints are left to the
                                        SQL), and print what it shows and how to read it
-  dbdialog hook                        For Claude Code's UserPromptSubmit hook: prints
-                                       what is selected on the diagram, once per selection
+  dbdialog comments <schema.sql>       For the agent: the open comments and suggested edits
+                                       written on the running diagram. --wait: wait for the
+                                       next one, print it and exit
+           … reply <n> "<text>"        Answer comment n
+           … resolve <n> ["<text>"]    Close comment n, or turn down suggested edit n
+           … apply <n>                 Write suggested edit n to the file
+  dbdialog hook                        For Claude Code's UserPromptSubmit hook: prints new
+                                       comments and what is selected on the diagram, once each
 
 Edits made in the diagram are written back to the file, changing only what was
 edited; edits made to the file (by you or an agent) show up in the diagram at once.
@@ -41,6 +49,7 @@ Options:
       --open       Open the diagram in the default browser
       --lang <l>   Language of the page: en (default), ja, or auto (the browser's)
       --json       With lint: print the result as JSON
+      --wait       With comments: wait for the next comment
   -o, --out <f>    With snapshot: the PNG to write (default: a file in the temp folder)
       --focus <t>  With snapshot: only table t and the tables next to it
       --width <n>  With snapshot: the window in CSS pixels (default 1600 × 1000;
@@ -68,6 +77,7 @@ async function main(): Promise<void> {
       open: { type: 'boolean', default: false },
       lang: { type: 'string', default: 'en' },
       json: { type: 'boolean', default: false },
+      wait: { type: 'boolean', default: false },
       out: { type: 'string', short: 'o' },
       focus: { type: 'string' },
       width: { type: 'string', default: '1600' },
@@ -94,9 +104,14 @@ async function main(): Promise<void> {
     } catch {
       // No usable input: the folder this runs in stands for the session's.
     }
-    const text = await selectionContext(input);
+    const text = await hookContext(input);
     // Exit at once: the prompt waits for this command.
     process.stdout.write(text, () => process.exit(0));
+    return;
+  }
+  if (command === 'comments') {
+    if (!target) throw new Error('usage: dbdialog comments <schema.sql> [--wait]');
+    process.stdout.write(await commentsCommand(target, positionals.slice(2), values.wait));
     return;
   }
   if (command === 'lint' || command === 'mermaid') {

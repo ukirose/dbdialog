@@ -20,4 +20,5 @@ export {
   type SelectionSpot,
   selectionSpot,
 } from './selection';
+export * from './threads';
 export * from './view';

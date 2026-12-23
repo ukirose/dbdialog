@@ -3,8 +3,9 @@
 
 import { XIcon } from '@primer/octicons-react';
 import { IconButton, Select, Textarea, TextInput, Token } from '@primer/react';
-import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from 'react';
+import { type KeyboardEvent, type ReactNode, useContext, useEffect, useRef, useState } from 'react';
 import type { RefAction } from '../../core/model';
+import { ReadOnly } from '../comments/mode';
 import { t } from '../i18n';
 
 export function EditText(props: {
@@ -18,6 +19,7 @@ export function EditText(props: {
 }) {
   const [draft, setDraft] = useState(props.value);
   const focused = useRef(false);
+  const readOnly = useContext(ReadOnly);
   useEffect(() => {
     if (!focused.current) setDraft(props.value);
   }, [props.value]);
@@ -39,6 +41,7 @@ export function EditText(props: {
   };
   const common = {
     value: draft,
+    readOnly,
     placeholder: props.placeholder,
     'aria-label': props.label,
     onChange: (e: { target: { value: string } }) => setDraft(e.target.value),
@@ -71,6 +74,7 @@ export function ColumnList(props: {
   onChange: (v: string[]) => void;
   label?: string;
 }) {
+  const readOnly = useContext(ReadOnly);
   const rest = props.options.filter((o) => !props.value.includes(o));
   return (
     <fieldset className="chips" aria-label={props.label}>
@@ -79,10 +83,12 @@ export function ColumnList(props: {
           key={c}
           text={c}
           size="medium"
-          onRemove={() => props.onChange(props.value.filter((_, k) => k !== i))}
+          onRemove={
+            readOnly ? undefined : () => props.onChange(props.value.filter((_, k) => k !== i))
+          }
         />
       ))}
-      {rest.length > 0 && (
+      {rest.length > 0 && !readOnly && (
         <Select
           size="small"
           className="chip-add"
@@ -116,6 +122,7 @@ export function ActionSelect(props: {
         size="small"
         block
         value={props.value ?? ''}
+        disabled={useContext(ReadOnly)}
         onChange={(e) => props.onChange((e.target.value || null) as RefAction | null)}
       >
         <Select.Option value="">{t('fk.none')}</Select.Option>
@@ -161,6 +168,8 @@ export function PanelHeader(props: {
   title: string;
   meta?: string;
   onClose?: () => void;
+  /** Buttons before the close button. */
+  children?: ReactNode;
 }) {
   return (
     <div className="panel-header">
@@ -169,6 +178,7 @@ export function PanelHeader(props: {
         {props.title}
       </h2>
       {props.meta && <span className="panel-meta">{props.meta}</span>}
+      {props.children}
       {props.onClose && (
         <IconButton
           icon={XIcon}
