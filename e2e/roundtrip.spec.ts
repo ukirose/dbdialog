@@ -651,14 +651,26 @@ test('a comment on a row goes to the agent, whose answer shows on its pin', asyn
   await clearThreads(page);
 });
 
-test('the top bar fits a narrow window', async ({ page }) => {
+test('the page fits a narrow window: nothing runs past it, or under the bar', async ({ page }) => {
   await clearThreads(page);
   await api(page, '/api/threads', { spot: { table: null, column: null, fk: null }, text: 'x' });
   await expect(page.getByRole('button', { name: 'Discussion 1' })).toBeVisible();
+  const faults = () =>
+    page.evaluate(() => {
+      const box = (s: string) => document.querySelector(s)?.getBoundingClientRect() as DOMRect;
+      const bar = box('.canvas-toolbar');
+      const under = (r: DOMRect) =>
+        r.left < bar.right && r.right > bar.left && r.top < bar.bottom && r.bottom > bar.top;
+      return {
+        past: document.documentElement.scrollWidth - innerWidth,
+        bar: bar.left < box('.canvas').left || bar.right > box('.canvas').right,
+        map: under(box('.react-flow__minimap')),
+        credit: under(box('.react-flow__attribution')),
+      };
+    });
   for (const width of [1600, 1280, 960, 640]) {
     await page.setViewportSize({ width, height: 800 });
-    const over = () => page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
-    await expect.poll(over).toBe(0);
+    await expect.poll(faults).toEqual({ past: 0, bar: false, map: false, credit: false });
   }
   await clearThreads(page);
 });
