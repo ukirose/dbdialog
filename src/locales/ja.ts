@@ -151,7 +151,7 @@ export const ja: Record<MessageKey, Message> = {
   'table.foreignKeys': '外部キー',
   'table.addCheck': 'CHECK を追加',
   'table.problems': 'この表の警告',
-  'table.sql': 'SQL（このファイルの該当部分）',
+  'table.sql': 'SQL',
   'table.line': (p) => `${p.line} 行目`,
   'column.name': '名前',
   'column.type': '型',

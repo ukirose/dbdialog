@@ -156,7 +156,7 @@ export const en = {
   'table.foreignKeys': 'Foreign keys',
   'table.addCheck': 'Add CHECK',
   'table.problems': 'Warnings for this table',
-  'table.sql': 'SQL (this part of the file)',
+  'table.sql': 'SQL',
   'table.line': (p) => `line ${p.line}`,
   'column.name': 'Name',
   'column.type': 'Type',
