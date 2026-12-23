@@ -169,6 +169,7 @@ async function main(): Promise<void> {
   const host = values.host.includes(':') ? `[${values.host}]` : values.host;
   const url = `http://${host}:${port}/`;
   const stopWatching = watchFile(path, () => file.reload());
+  const stopThreads = file.watchThreads();
   // So that `dbdialog hook` can find this server.
   const unannounce = announce(values.host, port, path);
   process.on('exit', unannounce);
@@ -178,6 +179,7 @@ async function main(): Promise<void> {
 
   const stop = () => {
     stopWatching();
+    stopThreads();
     app.close();
     process.exit(0);
   };

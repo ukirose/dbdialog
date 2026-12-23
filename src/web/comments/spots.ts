@@ -2,10 +2,17 @@
 // its box when it is about the table, a foreign key, or a column that is gone.
 
 import type { ThreadSpot, ViewThread } from '../../core/threads';
-import type { ViewForeignKey, ViewTable } from '../../core/view';
+import type { ServerState, ViewForeignKey, ViewTable } from '../../core/view';
 import { t } from '../i18n';
 
 const lower = (s: string) => s.toLowerCase();
+
+/** What to say about how a comment reaches the agent now. */
+export const AGENT_HINT = {
+  waiting: 'talk.agentWaiting',
+  hook: 'talk.agentHook',
+  none: 'talk.agentNone',
+} as const satisfies Record<ServerState['agent'], string>;
 
 export interface Pin {
   count: number;
@@ -40,6 +47,18 @@ export function pinsOf(tbl: ViewTable, threads: ViewThread[]): Record<string, Pi
     };
   }
   return out;
+}
+
+/** The open threads of a place, as its pin counts them. */
+export function threadsAt(
+  spot: ThreadSpot,
+  tables: ViewTable[],
+  threads: ViewThread[],
+): ViewThread[] {
+  if (spot.fk)
+    return threads.filter((x) => !x.closed && JSON.stringify(x.spot) === JSON.stringify(spot));
+  const tbl = tables.find((x) => x.name === spot.table);
+  return tbl ? threads.filter((x) => pinRow(tbl, x) === (spot.column ?? '')) : [];
 }
 
 export const tableSpot = (table: string, column: string | null = null): ThreadSpot => ({

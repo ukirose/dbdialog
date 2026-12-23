@@ -150,8 +150,10 @@ export const ja: Record<MessageKey, Message> = {
   'talk.submit': '送信',
   'talk.keep': '残す',
   'talk.keepHint': '自分用のメモです。エージェントには届きません。',
-  'talk.listening': 'エージェントが待っています。コメントはすぐ届きます。',
-  'talk.nextMessage': 'コメントは、次にエージェントへ話しかけたときに一緒に届きます。',
+  'talk.agentWaiting': 'エージェントが待っています。コメントはすぐ届きます。',
+  'talk.agentHook': 'コメントは、次にエージェントへ話しかけたときに一緒に届きます。',
+  'talk.agentNone':
+    'まだエージェントは受け取りに来ていません。「dbdialog hook」を設定しておくと（README 参照）、次に話しかけたときに一緒に届きます。',
   'talk.you': '自分',
   'talk.agent': 'エージェント',
   'talk.kept': '送っていません',
@@ -170,6 +172,7 @@ export const ja: Record<MessageKey, Message> = {
   'talk.said': (p) => `エージェント（${p.spot}）：${p.text}`,
   'talk.sent': 'エージェントに送りました。',
   'talk.queued': '保存しました。次にエージェントへ話しかけたときに一緒に届きます。',
+  'talk.saved': '保存しました。まだエージェントは受け取りに来ていません。',
   'help.talk':
     '表や行の「…」から、エージェントにコメントできます。ファイルのどこの話かも一緒に届きます。右上のモードで、編集を提案にしたり、編集できなくしたりできます。',
   'help.file': 'schema.sql を直接書き換えても、すぐに図に映ります。',

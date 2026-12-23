@@ -145,8 +145,12 @@ export interface ServerState {
   missing: boolean;
   /** Comments and suggested edits, closed ones too, oldest first. */
   threads: ViewThread[];
-  /** An agent waits for comments (`dbdialog comments --wait`): what is sent now arrives at once. */
-  listening: boolean;
+  /**
+   * How a comment sent now reaches an agent: at once, to one that waits for it
+   * (`dbdialog comments --wait`); with the user's next message, by `dbdialog
+   * hook`, which has asked before; or not until one of them is used.
+   */
+  agent: 'waiting' | 'hook' | 'none';
   /** Settings from the command line that the page needs. */
   ui: { lang: 'en' | 'ja' | 'auto' };
 }

@@ -36,6 +36,8 @@ export interface Thread {
   ops: Op[] | null;
   /** Null while open. Suggestions end applied or discarded, comments resolved. */
   closed: 'resolved' | 'applied' | 'discarded' | null;
+  /** A closed suggestion: the lines it changed, or would have. */
+  record: DiffLine[] | null;
 }
 
 export interface DiffLine {
@@ -47,7 +49,7 @@ export interface DiffLine {
 
 /** A thread as the page and the agent get it. */
 export interface ViewThread extends Thread {
-  /** What a suggestion would change in the file as it is now. */
+  /** What a suggestion would change in the file as it is now; once closed, what it did. */
   diff: DiffLine[] | null;
   /** Why a suggestion cannot be applied to the file as it is now. */
   blocked: { code: OpErrorCode; message: string } | null;
@@ -56,7 +58,7 @@ export interface ViewThread extends Thread {
 const lower = (s: string) => s.toLowerCase();
 
 export function viewThread(source: string, t: Thread): ViewThread {
-  if (!t.ops || t.closed) return { ...t, diff: null, blocked: null };
+  if (!t.ops || t.closed) return { ...t, diff: t.record ?? null, blocked: null };
   try {
     return { ...t, diff: diffLines(source, applyOps(source, t.ops)), blocked: null };
   } catch (e) {
@@ -161,7 +163,9 @@ export function describeThreads(answers: ThreadAnswer[], path: (file: string) =>
     if (t.ops) {
       if (t.blocked) out.push(`It no longer applies to the file: ${t.blocked.message}`);
       else {
-        out.push('The user made this edit on the diagram; it is NOT in the file yet:', '```diff');
+        const who =
+          t.messages[0]?.by === 'agent' ? 'You made this edit' : 'The user made this edit';
+        out.push(`${who} on the diagram; it is NOT in the file yet:`, '```diff');
         for (const d of t.diff ?? []) out.push(`${d.sign}${d.text}`);
         out.push('```');
       }

@@ -30,7 +30,7 @@ import {
 import '@xyflow/react/dist/style.css';
 import { type PointerEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ColumnSpec, Op } from '../core/ops';
-import type { ThreadSpot } from '../core/threads';
+import type { ThreadMessage, ThreadSpot, ViewThread } from '../core/threads';
 import type {
   ApiError,
   LayoutRoute,
@@ -50,7 +50,7 @@ import {
   useServerState,
 } from './api';
 import { type Mode, ModeMenu, ReadOnly, storedMode, storeMode } from './comments/mode';
-import { pinRow, pinsOf, spotText } from './comments/spots';
+import { pinsOf, spotText, threadsAt } from './comments/spots';
 import { TalkCard, type ThreadActions, ThreadList } from './comments/Threads';
 import { BoxMenu, type MenuTarget } from './diagram/BoxMenu';
 import { CanvasToolbar } from './diagram/CanvasToolbar';
@@ -194,13 +194,18 @@ function Diagram() {
   const [toast, setToast] = useState<Toast | null>(null);
   const [mode, setMode] = useState<Mode>(storedMode);
   const viewing = mode === 'view';
-  /** The open card: the threads of a place, or (id) one of them. */
+  /**
+   * The open card: the threads of a place, or one chosen from the list. `ids`:
+   * the ones it opened with, which stay on it when the agent closes them.
+   */
   const [card, setCard] = useState<{
+    /** What it was opened from: a pin, a row of the list, a button. */
+    anchor: HTMLElement;
     spot: ThreadSpot;
-    id: number | null;
+    ids: number[];
+    one: boolean;
     compose: boolean;
   } | null>(null);
-  const cardAnchor = useRef<HTMLElement | null>(null);
   /** Counts suggestions: the sidebar's fields go back to what the file says after each. */
   const [suggested, setSuggested] = useState(0);
   const [showComments, setShowComments] = useState(true);
@@ -280,14 +285,20 @@ function Diagram() {
   };
 
   const threads = useMemo(() => state?.threads ?? [], [state]);
-  const listening = state?.listening ?? false;
+  const agent = state?.agent ?? 'none';
+  /** The threads the open card shows. */
+  const cardThreads = useMemo(() => {
+    if (!card) return [];
+    const here = card.one ? [] : threadsAt(card.spot, tables, threads);
+    return threads.filter((x) => card.ids.includes(x.id) || here.includes(x));
+  }, [card, threads, tables]);
   const threadActions = useMemo<ThreadActions>(() => {
     const took = (r: OpResult) => {
       if (r.ok) setState(r.state);
       else setToast({ text: errorText(r.error), tone: 'error' });
       return r.ok;
     };
-    /** Sent: the card has done its work. What is said depends on whether the agent waits. */
+    /** Sent: the card has done its work. What is said depends on how it reaches the agent. */
     const sent = (r: OpResult, send: boolean) => {
       if (!took(r)) return false;
       setCard(null);
@@ -295,7 +306,8 @@ function Diagram() {
         const waits = r.state.threads.some(
           (x) => !x.closed && x.messages.some((m) => m.by === 'user' && m.send && !m.delivered),
         );
-        setToast({ text: t(waits ? 'talk.queued' : 'talk.sent'), tone: 'info' });
+        const how = !waits ? 'talk.sent' : r.state.agent === 'none' ? 'talk.saved' : 'talk.queued';
+        setToast({ text: t(how), tone: 'info' });
       }
       return true;
     };
@@ -308,45 +320,28 @@ function Diagram() {
     };
   }, [setState]);
 
-  // What the agent says shows at once, also when it closes the thread with it.
+  // What the agent says shows at once, also when it closes the thread with it:
+  // on the open card, or else in a notice.
   const heard = useRef<number | null>(null);
+  const onCard = useRef<number[]>([]);
+  onCard.current = cardThreads.map((x) => x.id);
   useEffect(() => {
     if (!state) return;
     const last = threads
       .flatMap((x) => x.messages.filter((m) => m.by === 'agent').map((m) => ({ x, m })))
-      .reduce<{ at: number; text: string } | null>(
-        (a, { x, m }) =>
-          a && a.at >= m.at
-            ? a
-            : { at: m.at, text: t('talk.said', { spot: spotText(x.spot), text: m.text }) },
+      .reduce<{ x: ViewThread; m: ThreadMessage } | null>(
+        (a, b) => (a && a.m.at >= b.m.at ? a : b),
         null,
       );
     const before = heard.current;
-    heard.current = Math.max(before ?? 0, last?.at ?? 0);
-    if (before !== null && last && last.at > before && modeRef.current !== 'view')
-      setToast({ text: last.text, tone: 'info' });
+    heard.current = Math.max(before ?? 0, last?.m.at ?? 0);
+    if (before === null || !last || last.m.at <= before) return;
+    if (modeRef.current === 'view' || onCard.current.includes(last.x.id)) return;
+    setToast({
+      text: t('talk.said', { spot: spotText(last.x.spot), text: last.m.text }),
+      tone: 'info',
+    });
   }, [state, threads]);
-
-  /** The threads the open card shows. */
-  const cardThreads = useMemo(() => {
-    if (!card) return [];
-    if (card.id !== null) return threads.filter((x) => x.id === card.id);
-    const { table, column, fk } = card.spot;
-    const tbl = tables.find((x) => x.name === table);
-    if (!tbl) return [];
-    if (fk)
-      return threads.filter(
-        (x) => !x.closed && JSON.stringify(x.spot) === JSON.stringify(card.spot),
-      );
-    return threads.filter((x) => pinRow(tbl, x) === (column ?? ''));
-  }, [card, threads, tables]);
-  // The last thread of the card was closed, or its place is gone.
-  const hadThreads = useRef(false);
-  useEffect(() => {
-    if (!card) hadThreads.current = false;
-    else if (cardThreads.length > 0) hadThreads.current = true;
-    else if (hadThreads.current) setCard(null);
-  }, [card, cardThreads]);
 
   const run = useCallback(
     async function runOps(ops: Op[], cascade?: Op[]): Promise<boolean> {
@@ -596,6 +591,15 @@ function Diagram() {
     setNodes,
   ]);
 
+  // A table that was suggested here and is in the file now: its place is saved with it.
+  useEffect(() => {
+    if (!state) return;
+    const placed = Object.entries(pendingPos.current).filter(
+      ([name]) => tables.some((x) => x.name === name) && !state.layout.tables[name],
+    );
+    if (placed.length > 0) saveLayout(Object.fromEntries(placed));
+  }, [state, tables]);
+
   const layoutInputs = useRef({ tables, showComments });
   layoutInputs.current = { tables, showComments };
   /** The automatic layout (ELK): moves every box and routes the lines around them. */
@@ -668,8 +672,8 @@ function Diagram() {
   );
 
   // The boxes call back through one stable object; it reads the latest state from here.
-  const latest = useRef({ tables, showComments, picking, run, flow, newTableAt, mode });
-  latest.current = { tables, showComments, picking, run, flow, newTableAt, mode };
+  const latest = useRef({ tables, threads, showComments, picking, run, flow, newTableAt, mode });
+  latest.current = { tables, threads, showComments, picking, run, flow, newTableAt, mode };
 
   const actions = useMemo<DiagramActions>(() => {
     const now = () => latest.current;
@@ -777,9 +781,9 @@ function Diagram() {
         setMenu({ table, column });
       },
       talk(anchor, spot, compose) {
-        cardAnchor.current = anchor;
         setToast(null); // It would cover the card.
-        setCard({ spot, id: null, compose });
+        const ids = threadsAt(spot, now().tables, now().threads).map((x) => x.id);
+        setCard({ anchor, spot, ids, one: false, compose });
       },
       openColumnDraft(table, after) {
         toFullSize(table);
@@ -861,7 +865,7 @@ function Diagram() {
           },
         ]);
         if (ok) {
-          // Also for a suggested table: it appears there once it is applied.
+          // Also for a suggested table: it appears there once it is applied (see below).
           pendingPos.current[name] = at;
           setNewTableAt(null);
           if (written) {
@@ -1264,12 +1268,17 @@ function Diagram() {
                     {!viewing && (
                       <ThreadList
                         threads={threads}
-                        listening={listening}
+                        agent={agent}
                         act={threadActions}
                         onOpen={(anchor, x) => {
-                          cardAnchor.current = anchor;
                           setToast(null);
-                          setCard({ spot: x.spot, id: x.id, compose: false });
+                          setCard({
+                            anchor,
+                            spot: x.spot,
+                            ids: [x.id],
+                            one: true,
+                            compose: false,
+                          });
                           if (tables.some((y) => y.name === x.spot.table))
                             goTo(x.spot.table as string);
                         }}
@@ -1315,12 +1324,12 @@ function Diagram() {
         />
         {card && (
           <TalkCard
-            key={`${card.id}:${JSON.stringify(card.spot)}`}
-            anchor={cardAnchor}
+            key={`${card.ids.join()}:${JSON.stringify(card.spot)}`}
+            anchor={card.anchor}
             spot={card.spot}
             threads={cardThreads}
             compose={card.compose}
-            listening={listening}
+            agent={agent}
             act={threadActions}
             onClose={() => setCard(null)}
           />

@@ -155,8 +155,10 @@ export const en = {
   'talk.submit': 'Send',
   'talk.keep': 'Keep',
   'talk.keepHint': 'A note to yourself: the agent does not get it.',
-  'talk.listening': 'The agent is waiting: comments reach it at once.',
-  'talk.nextMessage': 'The agent gets comments with your next message to it.',
+  'talk.agentWaiting': 'The agent is waiting: comments reach it at once.',
+  'talk.agentHook': 'The agent gets comments with your next message to it.',
+  'talk.agentNone':
+    'No agent has asked for comments yet. With “dbdialog hook” set up (see the README), it gets them with your next message to it.',
   'talk.you': 'You',
   'talk.agent': 'Agent',
   'talk.kept': 'not sent',
@@ -175,6 +177,7 @@ export const en = {
   'talk.said': (p) => `Agent, on ${p.spot}: ${p.text}`,
   'talk.sent': 'Sent to the agent.',
   'talk.queued': 'Saved. The agent gets it with your next message to it.',
+  'talk.saved': 'Saved. No agent has asked for comments yet.',
   'help.talk':
     'Comment on a table or a row from its “…” menu; the agent gets it with its place in the file. The mode at the top right makes your edits suggestions, or turns editing off.',
   'help.file': 'Edit schema.sql directly and the diagram follows at once.',

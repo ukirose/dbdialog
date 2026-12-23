@@ -115,6 +115,7 @@ export function ActionSelect(props: {
   onChange: (v: RefAction | null) => void;
   label: string;
 }) {
+  const readOnly = useContext(ReadOnly);
   return (
     <label className="field">
       <span className="field-label">{props.label}</span>
@@ -122,7 +123,7 @@ export function ActionSelect(props: {
         size="small"
         block
         value={props.value ?? ''}
-        disabled={useContext(ReadOnly)}
+        disabled={readOnly}
         onChange={(e) => props.onChange((e.target.value || null) as RefAction | null)}
       >
         <Select.Option value="">{t('fk.none')}</Select.Option>

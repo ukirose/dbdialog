@@ -57,6 +57,8 @@ export class SchemaFile {
   /** Agents waiting for a comment. */
   private readonly waiting = new Set<() => void>();
   private listening = false;
+  /** `dbdialog hook` has asked: it will with the user's next message too. */
+  private hooked = false;
   private listeningTimer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(
@@ -65,7 +67,7 @@ export class SchemaFile {
     readonly ui: State['ui'] = { lang: 'en' },
   ) {
     this.layout = new LayoutStore(`${path}.layout.json`);
-    this.threads = new ThreadStore(`${path}.comments.json`);
+    this.threads = new ThreadStore(path);
     this.schema = parseSchema('');
     this.view = toView(this.schema, displayName, 0);
     this.reload();
@@ -80,9 +82,13 @@ export class SchemaFile {
   /**
    * The selection, once per agent session: a session that was told about it
    * gets null until something else is selected. Lines are read from the file
-   * as it is now, so they are right even after edits.
+   * as it is now, so they are right even after edits. Only the hook asks this.
    */
   takeSelection(session: string): SelectionAnswer | null {
+    if (!this.hooked) {
+      this.hooked = true;
+      this.emit();
+    }
     const s = this.selection;
     if (!s || (this.told.get(session) ?? 0) >= s.seq) return null;
     this.told.set(session, s.seq);
@@ -96,7 +102,7 @@ export class SchemaFile {
       layout: this.layout.get(),
       missing: this.missing,
       threads: this.threads.all().map((t) => this.viewOf(t)),
-      listening: this.listening,
+      agent: this.listening ? 'waiting' : this.hooked ? 'hook' : 'none',
       ui: this.ui,
     };
   }
@@ -136,8 +142,9 @@ export class SchemaFile {
   /** Closes a comment, or discards a suggestion, with a last word if there is one. */
   resolve(id: number, by: Author, text: string): State {
     const t = this.threads.find(id, true);
+    const { diff } = this.viewOf(t);
     if (text) this.threads.say(t, by, text, false);
-    this.threads.close(t, t.ops ? 'discarded' : 'resolved');
+    this.threads.close(t, t.ops ? 'discarded' : 'resolved', diff);
     return this.commented();
   }
 
@@ -145,14 +152,22 @@ export class SchemaFile {
   applySuggestion(id: number): State {
     const t = this.threads.find(id, true);
     if (!t.ops) throw new OpError('invalid', `${id} is a comment, not a suggested edit`);
+    const { diff } = this.viewOf(t);
     this.write(t.ops);
-    this.threads.close(t, 'applied');
+    this.threads.close(this.threads.find(id), 'applied', diff);
     return this.commented();
   }
 
   clearClosed(): State {
     this.threads.clearClosed();
     return this.commented();
+  }
+
+  /** Shows, and hands to an agent that waits, what another DBdialog of the schema wrote. */
+  watchThreads(): () => void {
+    return this.threads.watch(() => {
+      if (this.threads.news()) this.commented();
+    });
   }
 
   private commented(): State {
@@ -166,6 +181,7 @@ export class SchemaFile {
    * not got. `all`: every open thread the user sent, got or not.
    */
   takeThreads(session: string, all = false): ThreadAnswer[] {
+    this.threads.reload();
     const told = this.toldThreads.get(session) ?? new Map<number, number>();
     const fresh = this.threads
       .all()

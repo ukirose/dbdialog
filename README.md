@@ -166,7 +166,7 @@ npx dbdialog comments schema.sql resolve 3 "Done: …"   # close it (a suggestio
 npx dbdialog comments schema.sql apply 4               # write a suggested edit to the file
 ```
 
-Comments are kept in `schema.sql.comments.json` next to the schema until you clear the closed ones; add it to `.gitignore` if you do not want them in the repository.
+Comments are between you and your agent, so they stay on your machine, in `~/.dbdialog/comments/`, until you clear the closed ones. They are never read from the repository: a comment that came with a clone would reach your agent as your own words.
 
 ## What round-trips
 

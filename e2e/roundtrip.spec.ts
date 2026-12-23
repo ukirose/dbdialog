@@ -618,6 +618,8 @@ async function clearThreads(page: Page) {
 
 test('a comment on a row goes to the agent, whose answer shows on its pin', async ({ page }) => {
   await clearThreads(page);
+  // As `dbdialog hook` does with each message: comments reach the agent this way.
+  await api(page, '/api/selection/take', { session: 'e2e-talk' });
   const row = node(page, 'loans').locator('.trow[data-column="status"]');
   await row.click({ button: 'right' });
   await page.getByRole('menuitem', { name: 'Comment to the agent…' }).click();
@@ -647,6 +649,70 @@ test('a comment on a row goes to the agent, whose answer shows on its pin', asyn
   await card.getByRole('button', { name: 'Resolve' }).click();
   await expect(row.locator('.pin')).toHaveCount(0);
   await expect(card).toHaveCount(0);
+  await clearThreads(page);
+});
+
+test('the card stays while the user types, whatever the agent does meanwhile', async ({ page }) => {
+  await clearThreads(page);
+  const spot = { table: 'loans', column: 'status', fk: null };
+  await api(page, '/api/threads', { spot, text: 'First' });
+  const pin = node(page, 'loans').locator('.trow[data-column="status"] .pin');
+  await pin.click();
+  const card = page.getByRole('dialog', { name: 'Discussion' });
+  await card.getByRole('button', { name: 'New comment here' }).click();
+  const input = card.getByRole('textbox');
+  await expect(input).toBeFocused();
+  await page.keyboard.type('One ');
+  const left = async () => (await card.boundingBox())?.x;
+  const at = await left();
+  // The agent closes the only thread of the card, and edits the file.
+  const { id } = (await (await page.request.get('/api/state')).json()).threads[0];
+  await api(page, '/api/threads/resolve', { id, by: 'agent', text: 'Widened it.' });
+  await expect(card).toContainText('Widened it.');
+  await expect(card).toContainText('Resolved');
+  // Its pin is gone; the card is where it was.
+  await expect(pin).toHaveCount(0);
+  expect(await left()).toBe(at);
+  writeFileSync(file, read().replace('status             VARCHAR(6) ', 'status VARCHAR(20) '));
+  await expect(node(page, 'loans')).toContainText('VARCHAR(20)');
+  await page.keyboard.type('sentence');
+  await expect(input).toHaveValue('One sentence');
+  // The answer is on the card: no notice repeats it over the text.
+  await expect(page.getByRole('status')).toHaveCount(0);
+  await input.press('Control+Enter');
+  await expect(card).toHaveCount(0);
+  await expect(pin).toHaveCount(1);
+  await clearThreads(page);
+});
+
+test('a suggested table appears once it is applied, and keeps its place', async ({ page }) => {
+  await clearThreads(page);
+  const before = read();
+  await setMode(page, 'Edit', 'Suggest');
+  await page.getByRole('button', { name: 'Add table' }).click();
+  await page.locator('.tnode.is-new input').first().fill('notes');
+  await page.keyboard.press('Control+Enter');
+  await expect(page.locator('.tnode.is-new')).toHaveCount(0);
+  expect(read()).toBe(before);
+  // A new table has no box yet: its suggestion is in the list.
+  await page.getByRole('button', { name: 'Discussion 1' }).click();
+  await page.locator('.talk-row', { hasText: 'CREATE TABLE notes' }).click();
+  await page.getByRole('button', { name: 'Apply to the file' }).click();
+  await expect(node(page, 'notes')).toBeVisible();
+  await expect.poll(read).toContain('CREATE TABLE notes');
+  // The layout file holds whole pixels.
+  const place = () =>
+    node(page, 'notes').evaluate((el) => {
+      const { e, f } = new DOMMatrix((el as HTMLElement).style.transform);
+      return [Math.round(e), Math.round(f)];
+    });
+  const at = await place();
+  await expect
+    .poll(async () => (await (await page.request.get('/api/state')).json()).layout.tables.notes)
+    .toBeTruthy();
+  await page.reload();
+  await expect(page.locator('.app[data-fitted="true"]')).toBeVisible();
+  expect(await place()).toEqual(at);
   await clearThreads(page);
 });
 
