@@ -246,6 +246,29 @@ test('the cells of a box line up in columns', async ({ page }) => {
   }
 });
 
+test('every text is in one of the two fonts of the page, select boxes and SQL too', async ({
+  page,
+}) => {
+  await node(page, 'loans').locator('.thead-name').click();
+  await expect(page.locator('.sql')).toBeVisible();
+  const others = await page.evaluate(() => {
+    const probe = document.body.appendChild(document.createElement('i'));
+    const fonts = ['--fontStack-sansSerif', '--fontStack-monospace'].map((name) => {
+      probe.style.fontFamily = `var(${name})`;
+      return getComputedStyle(probe).fontFamily;
+    });
+    probe.remove();
+    const hasText = (el: Element) =>
+      el.matches('input, select, textarea') ||
+      [...el.childNodes].some((n) => n.nodeType === Node.TEXT_NODE && n.textContent?.trim());
+    return [...document.querySelectorAll('body *')]
+      .filter((el) => el.checkVisibility() && hasText(el))
+      .map((el) => `${el.tagName}: ${getComputedStyle(el).fontFamily}`)
+      .filter((text) => !fonts.some((font) => text.endsWith(`: ${font}`)));
+  });
+  expect([...new Set(others)]).toEqual([]);
+});
+
 test('every mark is an icon with its text', async ({ page }) => {
   const box = node(page, 'loans');
   for (const [mark, text] of [

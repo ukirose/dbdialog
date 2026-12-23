@@ -16,6 +16,12 @@ body {
   font: var(--text-body-shorthand-medium);
 }
 
+/* Browsers give these a font of their own: Arial for a select box, and for code
+   their "monospace", which in Chrome on a Mac is Osaka on a Japanese page. */
+:where(button, input, select, textarea, code) {
+  font-family: inherit;
+}
+
 .mono {
   font-family: var(--fontStack-monospace);
 }
