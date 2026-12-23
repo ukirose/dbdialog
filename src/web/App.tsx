@@ -1069,78 +1069,75 @@ function Diagram() {
             {connection === 'open' ? t('toolbar.live') : t('toolbar.disconnected')}
           </span>
           <Search tables={tables} onPick={onPick} />
-          <div className="appbar-actions">
+          <span className="spacer" />
+          <Button
+            size="small"
+            variant="invisible"
+            className={`problems${errorCount > 0 ? ' has-errors' : problemCount > 0 ? ' has-warnings' : ''}`}
+            leadingVisual={problemCount > 0 ? AlertIcon : CheckCircleIcon}
+            onClick={() => select(null)}
+          >
+            {t('toolbar.problems', { n: problemCount })}
+          </Button>
+          {openCount > 0 && !viewing && (
             <Button
               size="small"
               variant="invisible"
-              className={`problems${errorCount > 0 ? ' has-errors' : problemCount > 0 ? ' has-warnings' : ''}`}
-              leadingVisual={problemCount > 0 ? AlertIcon : CheckCircleIcon}
-              onClick={() => select(null)}
-            >
-              {t('toolbar.problems', { n: problemCount })}
-            </Button>
-            {openCount > 0 && !viewing && (
-              <Button
-                size="small"
-                variant="invisible"
-                leadingVisual={CommentDiscussionIcon}
-                onClick={() => {
-                  select(null);
-                  setSidebar(true);
-                  setTimeout(() =>
-                    document.querySelector('[data-section="talk"]')?.scrollIntoView(),
-                  );
-                }}
-              >
-                {t('talk.count', { n: openCount })}
-              </Button>
-            )}
-            <AnchoredOverlay
-              open={helpOpen}
-              onOpen={() => setHelpOpen(true)}
-              onClose={() => setHelpOpen(false)}
-              width="large"
-              align="end"
-              renderAnchor={(p) => (
-                <IconButton
-                  {...p}
-                  icon={QuestionIcon}
-                  aria-label={t('toolbar.help')}
-                  size="small"
-                  variant="invisible"
-                />
-              )}
-            >
-              <Help notation={notation} />
-            </AnchoredOverlay>
-            {!viewing && (
-              <Button size="small" leadingVisual={PlusIcon} onClick={addTable}>
-                {t('toolbar.addTable')}
-              </Button>
-            )}
-            <ModeMenu mode={mode} onChange={changeMode} />
-            <Select
-              size="small"
-              aria-label="language"
-              value={lang}
-              onChange={(e) => {
-                chooseLang(e.target.value as Lang);
-                setLangState(e.target.value as Lang);
+              leadingVisual={CommentDiscussionIcon}
+              onClick={() => {
+                select(null);
+                setSidebar(true);
+                setTimeout(() => document.querySelector('[data-section="talk"]')?.scrollIntoView());
               }}
             >
-              <Select.Option value="en">English</Select.Option>
-              <Select.Option value="ja">日本語</Select.Option>
-            </Select>
-            <IconButton
-              icon={sidebarOpen ? SidebarCollapseIcon : SidebarExpandIcon}
-              aria-label={t(sidebarOpen ? 'panel.close' : 'panel.open')}
-              aria-expanded={sidebarOpen}
-              aria-controls="dbdialog-panel"
-              size="small"
-              variant="invisible"
-              onClick={() => setSidebar(!sidebarOpen)}
-            />
-          </div>
+              {t('talk.count', { n: openCount })}
+            </Button>
+          )}
+          <AnchoredOverlay
+            open={helpOpen}
+            onOpen={() => setHelpOpen(true)}
+            onClose={() => setHelpOpen(false)}
+            width="large"
+            align="end"
+            renderAnchor={(p) => (
+              <IconButton
+                {...p}
+                icon={QuestionIcon}
+                aria-label={t('toolbar.help')}
+                size="small"
+                variant="invisible"
+              />
+            )}
+          >
+            <Help notation={notation} />
+          </AnchoredOverlay>
+          {!viewing && (
+            <Button size="small" leadingVisual={PlusIcon} onClick={addTable}>
+              {t('toolbar.addTable')}
+            </Button>
+          )}
+          <ModeMenu mode={mode} onChange={changeMode} />
+          <Select
+            size="small"
+            aria-label="language"
+            value={lang}
+            onChange={(e) => {
+              chooseLang(e.target.value as Lang);
+              setLangState(e.target.value as Lang);
+            }}
+          >
+            <Select.Option value="en">English</Select.Option>
+            <Select.Option value="ja">日本語</Select.Option>
+          </Select>
+          <IconButton
+            icon={sidebarOpen ? SidebarCollapseIcon : SidebarExpandIcon}
+            aria-label={t(sidebarOpen ? 'panel.close' : 'panel.open')}
+            aria-expanded={sidebarOpen}
+            aria-controls="dbdialog-panel"
+            size="small"
+            variant="invisible"
+            onClick={() => setSidebar(!sidebarOpen)}
+          />
         </header>
         {state.missing && (
           <Flash full variant="warning" className="banner">
@@ -1196,6 +1193,7 @@ function Diagram() {
               <div className="empty">
                 <TableIcon size={24} />
                 <h2>{t('empty.title')}</h2>
+                <p>{t('empty.body')}</p>
                 {!viewing && (
                   <Button variant="primary" leadingVisual={PlusIcon} onClick={addTable}>
                     {t('toolbar.addTable')}
