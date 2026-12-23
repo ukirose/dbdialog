@@ -618,8 +618,6 @@ async function clearThreads(page: Page) {
 
 test('a comment on a row goes to the agent, whose answer shows on its pin', async ({ page }) => {
   await clearThreads(page);
-  // As `dbdialog hook` does with each message: comments reach the agent this way.
-  await api(page, '/api/selection/take', { session: 'e2e-talk' });
   const row = node(page, 'loans').locator('.trow[data-column="status"]');
   await row.click({ button: 'right' });
   await page.getByRole('menuitem', { name: 'Comment to the agent…' }).click();
@@ -635,8 +633,9 @@ test('a comment on a row goes to the agent, whose answer shows on its pin', asyn
   await expect(input).toHaveValue('Is six characters enough?');
   await input.press('Control+Enter');
   await expect(card).toHaveCount(0);
-  await expect(page.getByRole('status')).toContainText('with your next message');
-  await expect(row.locator('.pin')).toBeVisible();
+  await row.locator('.pin').click();
+  await expect(card.locator('.talk-status')).toHaveText('not received yet');
+  await page.keyboard.press('Escape');
 
   const got = await (await api(page, '/api/threads/take', { session: 'e2e-talk' })).json();
   expect(got[0].spot.label).toBe('column status of table loans');
@@ -644,11 +643,23 @@ test('a comment on a row goes to the agent, whose answer shows on its pin', asyn
   await expect(page.getByRole('status')).toContainText('Yes, it is.');
   await expect(row.locator('.pin.is-answered')).toBeVisible();
   await row.locator('.pin').click();
-  await expect(card).toContainText('received');
+  await expect(card.locator('.talk-status')).toHaveText('received');
   await expect(card).toContainText('Yes, it is.');
   await card.getByRole('button', { name: 'Resolve' }).click();
   await expect(row.locator('.pin')).toHaveCount(0);
   await expect(card).toHaveCount(0);
+  await clearThreads(page);
+});
+
+test('the top bar fits a narrow window', async ({ page }) => {
+  await clearThreads(page);
+  await api(page, '/api/threads', { spot: { table: null, column: null, fk: null }, text: 'x' });
+  await expect(page.getByRole('button', { name: 'Discussion 1' })).toBeVisible();
+  for (const width of [1600, 1280, 960, 640]) {
+    await page.setViewportSize({ width, height: 800 });
+    const over = () => page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+    await expect.poll(over).toBe(0);
+  }
   await clearThreads(page);
 });
 
@@ -724,7 +735,7 @@ test('in the suggest mode an edit waits as a suggestion until it is applied', as
   await row.locator('.cell-type').dblclick();
   await row.locator('.cell-type .cell-input').fill('VARCHAR(20)');
   await row.locator('.cell-type .cell-input').press('Enter');
-  await expect(page.getByRole('status')).toContainText('The file has not changed');
+  await expect(page.getByRole('status')).toContainText('Suggested');
   expect(read()).toBe(before);
   await expect(row.locator('.cell-type')).toHaveText('VARCHAR(6)');
   // A line drawn is a suggestion too.

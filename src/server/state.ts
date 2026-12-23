@@ -36,9 +36,6 @@ export type Listener = (state: State) => void;
 /** A selection as `dbdialog hook` gets it: where it is, in which file, and when it was made. */
 export type SelectionAnswer = SelectionSpot & { file: string; at: number };
 
-/** How long after an agent stopped waiting it still counts as waiting: it asks again at once. */
-const LISTENING_GRACE_MS = 3000;
-
 export class SchemaFile {
   private text = '';
   private version = 0;
@@ -56,10 +53,6 @@ export class SchemaFile {
   private readonly toldThreads = new Map<string, Map<number, number>>();
   /** Agents waiting for a comment. */
   private readonly waiting = new Set<() => void>();
-  private listening = false;
-  /** `dbdialog hook` has asked: it will with the user's next message too. */
-  private hooked = false;
-  private listeningTimer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(
     readonly path: string,
@@ -82,13 +75,9 @@ export class SchemaFile {
   /**
    * The selection, once per agent session: a session that was told about it
    * gets null until something else is selected. Lines are read from the file
-   * as it is now, so they are right even after edits. Only the hook asks this.
+   * as it is now, so they are right even after edits.
    */
   takeSelection(session: string): SelectionAnswer | null {
-    if (!this.hooked) {
-      this.hooked = true;
-      this.emit();
-    }
     const s = this.selection;
     if (!s || (this.told.get(session) ?? 0) >= s.seq) return null;
     this.told.set(session, s.seq);
@@ -102,7 +91,6 @@ export class SchemaFile {
       layout: this.layout.get(),
       missing: this.missing,
       threads: this.threads.all().map((t) => this.viewOf(t)),
-      agent: this.listening ? 'waiting' : this.hooked ? 'hook' : 'none',
       ui: this.ui,
     };
   }
@@ -213,7 +201,6 @@ export class SchemaFile {
         clearTimeout(timer);
         signal.removeEventListener('abort', giveUp);
         this.waiting.delete(wake);
-        this.updateListening(answers.length > 0);
         done(answers);
       };
       const wake = () => {
@@ -224,24 +211,7 @@ export class SchemaFile {
       const timer = setTimeout(giveUp, ms);
       signal.addEventListener('abort', giveUp);
       this.waiting.add(wake);
-      this.updateListening(false);
     });
-  }
-
-  /** Tells the page when agents start or stop waiting; one that got something stops at once. */
-  private updateListening(got: boolean): void {
-    clearTimeout(this.listeningTimer);
-    const set = (on: boolean) => {
-      if (on === this.listening) return;
-      this.listening = on;
-      this.emit();
-    };
-    if (this.waiting.size > 0) set(true);
-    else if (got) set(false);
-    else {
-      this.listeningTimer = setTimeout(() => set(false), LISTENING_GRACE_MS);
-      this.listeningTimer.unref();
-    }
   }
 
   subscribe(fn: Listener): () => void {

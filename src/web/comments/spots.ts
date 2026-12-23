@@ -2,17 +2,10 @@
 // its box when it is about the table, a foreign key, or a column that is gone.
 
 import type { ThreadSpot, ViewThread } from '../../core/threads';
-import type { ServerState, ViewForeignKey, ViewTable } from '../../core/view';
+import type { ViewForeignKey, ViewTable } from '../../core/view';
 import { t } from '../i18n';
 
 const lower = (s: string) => s.toLowerCase();
-
-/** What to say about how a comment reaches the agent now. */
-export const AGENT_HINT = {
-  waiting: 'talk.agentWaiting',
-  hook: 'talk.agentHook',
-  none: 'talk.agentNone',
-} as const satisfies Record<ServerState['agent'], string>;
 
 export interface Pin {
   count: number;

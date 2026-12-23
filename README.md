@@ -150,7 +150,7 @@ The mode in the top bar decides what an edit on the diagram does:
 - **Suggest** leaves the file alone. The edit waits as a suggestion with its diff; you or the agent apply it, or discard it, and can talk about it first. A suggestion is checked against the file as it is, so one that no longer fits is refused, not forced in.
 - **View** turns editing off and hides comments and suggestions.
 
-There are two ways for comments to reach the agent. The hook above hands over new ones with your next message. Or the agent waits for them, and gets each one as you write it; the page says when an agent is waiting. For Claude Code, a line like this in `CLAUDE.md` does it:
+There are two ways for comments to reach the agent. The hook above hands over new ones with your next message. Or the agent waits for them, and gets each one as you write it. Each comment says whether the agent has received it. For Claude Code, a line like this in `CLAUDE.md` does it:
 
 ```text
 While we work on schema.sql in DBdialog, run `npx dbdialog comments schema.sql --wait` in the background. When it prints a comment, handle it, then run it again.

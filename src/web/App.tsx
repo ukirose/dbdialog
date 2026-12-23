@@ -285,7 +285,6 @@ function Diagram() {
   };
 
   const threads = useMemo(() => state?.threads ?? [], [state]);
-  const agent = state?.agent ?? 'none';
   /** The threads the open card shows. */
   const cardThreads = useMemo(() => {
     if (!card) return [];
@@ -298,22 +297,14 @@ function Diagram() {
       else setToast({ text: errorText(r.error), tone: 'error' });
       return r.ok;
     };
-    /** Sent: the card has done its work. What is said depends on how it reaches the agent. */
-    const sent = (r: OpResult, send: boolean) => {
-      if (!took(r)) return false;
-      setCard(null);
-      if (r.ok && send) {
-        const waits = r.state.threads.some(
-          (x) => !x.closed && x.messages.some((m) => m.by === 'user' && m.send && !m.delivered),
-        );
-        const how = !waits ? 'talk.sent' : r.state.agent === 'none' ? 'talk.saved' : 'talk.queued';
-        setToast({ text: t(how), tone: 'info' });
-      }
-      return true;
+    /** Written: the card has done its work. */
+    const written = (r: OpResult) => {
+      if (r.ok) setCard(null);
+      return took(r);
     };
     return {
-      create: async (spot, text, send) => sent(await talk.create(spot, text, send), send),
-      reply: async (id, text, send) => sent(await talk.reply(id, text, send), send),
+      create: async (spot, text, send) => written(await talk.create(spot, text, send)),
+      reply: async (id, text, send) => written(await talk.reply(id, text, send)),
       resolve: async (id) => took(await talk.resolve(id)),
       apply: async (id) => took(await talk.apply(id)),
       clear: async () => took(await talk.clear()),
@@ -1078,75 +1069,78 @@ function Diagram() {
             {connection === 'open' ? t('toolbar.live') : t('toolbar.disconnected')}
           </span>
           <Search tables={tables} onPick={onPick} />
-          <span className="spacer" />
-          <Button
-            size="small"
-            variant="invisible"
-            className={`problems${errorCount > 0 ? ' has-errors' : problemCount > 0 ? ' has-warnings' : ''}`}
-            leadingVisual={problemCount > 0 ? AlertIcon : CheckCircleIcon}
-            onClick={() => select(null)}
-          >
-            {t('toolbar.problems', { n: problemCount })}
-          </Button>
-          {openCount > 0 && !viewing && (
+          <div className="appbar-actions">
             <Button
               size="small"
               variant="invisible"
-              leadingVisual={CommentDiscussionIcon}
-              onClick={() => {
-                select(null);
-                setSidebar(true);
-                setTimeout(() => document.querySelector('[data-section="talk"]')?.scrollIntoView());
-              }}
+              className={`problems${errorCount > 0 ? ' has-errors' : problemCount > 0 ? ' has-warnings' : ''}`}
+              leadingVisual={problemCount > 0 ? AlertIcon : CheckCircleIcon}
+              onClick={() => select(null)}
             >
-              {t('talk.count', { n: openCount })}
+              {t('toolbar.problems', { n: problemCount })}
             </Button>
-          )}
-          <AnchoredOverlay
-            open={helpOpen}
-            onOpen={() => setHelpOpen(true)}
-            onClose={() => setHelpOpen(false)}
-            width="large"
-            align="end"
-            renderAnchor={(p) => (
-              <IconButton
-                {...p}
-                icon={QuestionIcon}
-                aria-label={t('toolbar.help')}
+            {openCount > 0 && !viewing && (
+              <Button
                 size="small"
                 variant="invisible"
-              />
+                leadingVisual={CommentDiscussionIcon}
+                onClick={() => {
+                  select(null);
+                  setSidebar(true);
+                  setTimeout(() =>
+                    document.querySelector('[data-section="talk"]')?.scrollIntoView(),
+                  );
+                }}
+              >
+                {t('talk.count', { n: openCount })}
+              </Button>
             )}
-          >
-            <Help notation={notation} />
-          </AnchoredOverlay>
-          {!viewing && (
-            <Button size="small" leadingVisual={PlusIcon} onClick={addTable}>
-              {t('toolbar.addTable')}
-            </Button>
-          )}
-          <ModeMenu mode={mode} onChange={changeMode} />
-          <Select
-            size="small"
-            aria-label="language"
-            value={lang}
-            onChange={(e) => {
-              chooseLang(e.target.value as Lang);
-              setLangState(e.target.value as Lang);
-            }}
-          >
-            <Select.Option value="en">English</Select.Option>
-            <Select.Option value="ja">日本語</Select.Option>
-          </Select>
-          <IconButton
-            icon={sidebarOpen ? SidebarCollapseIcon : SidebarExpandIcon}
-            aria-label={t(sidebarOpen ? 'panel.close' : 'panel.open')}
-            aria-expanded={sidebarOpen}
-            aria-controls="dbdialog-panel"
-            size="small"
-            variant="invisible"
-            onClick={() => setSidebar(!sidebarOpen)}
-          />
+            <AnchoredOverlay
+              open={helpOpen}
+              onOpen={() => setHelpOpen(true)}
+              onClose={() => setHelpOpen(false)}
+              width="large"
+              align="end"
+              renderAnchor={(p) => (
+                <IconButton
+                  {...p}
+                  icon={QuestionIcon}
+                  aria-label={t('toolbar.help')}
+                  size="small"
+                  variant="invisible"
+                />
+              )}
+            >
+              <Help notation={notation} />
+            </AnchoredOverlay>
+            {!viewing && (
+              <Button size="small" leadingVisual={PlusIcon} onClick={addTable}>
+                {t('toolbar.addTable')}
+              </Button>
+            )}
+            <ModeMenu mode={mode} onChange={changeMode} />
+            <Select
+              size="small"
+              aria-label="language"
+              value={lang}
+              onChange={(e) => {
+                chooseLang(e.target.value as Lang);
+                setLangState(e.target.value as Lang);
+              }}
+            >
+              <Select.Option value="en">English</Select.Option>
+              <Select.Option value="ja">日本語</Select.Option>
+            </Select>
+            <IconButton
+              icon={sidebarOpen ? SidebarCollapseIcon : SidebarExpandIcon}
+              aria-label={t(sidebarOpen ? 'panel.close' : 'panel.open')}
+              aria-expanded={sidebarOpen}
+              aria-controls="dbdialog-panel"
+              size="small"
+              variant="invisible"
+              onClick={() => setSidebar(!sidebarOpen)}
+            />
+          </div>
         </header>
         {state.missing && (
           <Flash full variant="warning" className="banner">
@@ -1202,7 +1196,6 @@ function Diagram() {
               <div className="empty">
                 <TableIcon size={24} />
                 <h2>{t('empty.title')}</h2>
-                <p>{t('empty.body')}</p>
                 {!viewing && (
                   <Button variant="primary" leadingVisual={PlusIcon} onClick={addTable}>
                     {t('toolbar.addTable')}
@@ -1268,7 +1261,6 @@ function Diagram() {
                     {!viewing && (
                       <ThreadList
                         threads={threads}
-                        agent={agent}
                         act={threadActions}
                         onOpen={(anchor, x) => {
                           setToast(null);
@@ -1329,7 +1321,6 @@ function Diagram() {
             spot={card.spot}
             threads={cardThreads}
             compose={card.compose}
-            agent={agent}
             act={threadActions}
             onClose={() => setCard(null)}
           />

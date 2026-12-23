@@ -12,12 +12,8 @@ import {
 import { AnchoredOverlay, Button, Checkbox, Flash, Label, Textarea } from '@primer/react';
 import { type RefObject, useRef, useState } from 'react';
 import type { ThreadSpot, ViewThread } from '../../core/threads';
-import type { ServerState } from '../../core/view';
 import { t } from '../i18n';
-import { AGENT_HINT, answered, spotText } from './spots';
-
-/** How a comment reaches the agent now. */
-type Agent = ServerState['agent'];
+import { answered, spotText } from './spots';
 
 export interface ThreadActions {
   /** Each resolves to true when the server took it. */
@@ -35,7 +31,6 @@ function Composer(props: {
   draftKey: string;
   placeholder: string;
   inputRef?: RefObject<HTMLTextAreaElement | null>;
-  agent: Agent;
   onSend: (text: string, send: boolean) => Promise<boolean>;
 }) {
   const [text, setText] = useState(drafts.get(props.draftKey) ?? '');
@@ -89,14 +84,12 @@ function Composer(props: {
           {t(send ? 'talk.submit' : 'talk.keep')}
         </Button>
       </div>
-      <p className="hint composer-hint">{t(send ? AGENT_HINT[props.agent] : 'talk.keepHint')}</p>
     </div>
   );
 }
 
 function ThreadBody(props: {
   x: ViewThread;
-  agent: Agent;
   act: ThreadActions;
   /** The user closed it here. */
   onClosed: () => void;
@@ -182,8 +175,7 @@ function ThreadBody(props: {
         <Composer
           draftKey={`#${x.id}`}
           inputRef={input}
-          placeholder={t(x.closed ? 'talk.reopen' : 'talk.reply')}
-          agent={props.agent}
+          placeholder={t('talk.replyButton')}
           onSend={(text, send) => act.reply(x.id, text, send)}
         />
       )}
@@ -199,7 +191,6 @@ export function TalkCard(props: {
   threads: ViewThread[];
   /** Opened to write a new comment, not to read. */
   compose: boolean;
-  agent: Agent;
   act: ThreadActions;
   onClose: () => void;
 }) {
@@ -237,7 +228,6 @@ export function TalkCard(props: {
             <ThreadBody
               key={x.id}
               x={x}
-              agent={props.agent}
               act={props.act}
               onClosed={() => {
                 // Nothing left to do here: the others are closed, and nothing is being written.
@@ -256,7 +246,6 @@ export function TalkCard(props: {
                 draftKey={JSON.stringify(props.spot)}
                 placeholder={t('talk.placeholder')}
                 inputRef={input}
-                agent={props.agent}
                 onSend={(text, send) => props.act.create(props.spot, text, send)}
               />
             </section>
@@ -282,7 +271,6 @@ export function TalkCard(props: {
 /** Every thread, in the sidebar when nothing is chosen. */
 export function ThreadList(props: {
   threads: ViewThread[];
-  agent: Agent;
   act: ThreadActions;
   onOpen: (anchor: HTMLElement, x: ViewThread) => void;
   onNew: (anchor: HTMLElement) => void;
@@ -326,12 +314,7 @@ export function ThreadList(props: {
         <CommentDiscussionIcon size={14} />
         {t('talk.title')}
       </h3>
-      <p className="hint">{t(AGENT_HINT[props.agent])}</p>
-      {open.length > 0 ? (
-        <ul className="talk-list">{open.map(item)}</ul>
-      ) : (
-        <p className="hint">{t('talk.none')}</p>
-      )}
+      {open.length > 0 && <ul className="talk-list">{open.map(item)}</ul>}
       <Button
         size="small"
         variant="invisible"

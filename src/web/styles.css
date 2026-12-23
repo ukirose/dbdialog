@@ -38,18 +38,29 @@ body {
   color: var(--fgColor-muted);
 }
 
-/* ---------- Top bar ---------- */
+/* ---------- Top bar ----------
+   One line; in a narrow window the buttons go to a second one, together. */
 
 .appbar {
   display: flex;
   flex: none;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--base-size-12);
-  height: 48px;
-  padding: 0 var(--base-size-16);
+  align-content: center;
+  gap: var(--base-size-8) var(--base-size-12);
+  min-height: 48px;
+  padding: 9px var(--base-size-16);
   background: var(--bgColor-default);
   border-bottom: var(--borderWidth-thin) solid var(--borderColor-default);
   white-space: nowrap;
+}
+
+.appbar-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--base-size-8) var(--base-size-12);
+  margin-left: auto;
 }
 
 .appbar-brand {
@@ -111,7 +122,8 @@ body {
 
 .search {
   position: relative;
-  width: min(340px, 28vw);
+  flex: 1 1 180px;
+  max-width: 340px;
   margin-left: var(--base-size-8);
 }
 
@@ -297,10 +309,6 @@ body {
   margin: 0;
   color: var(--fgColor-default);
   font: var(--text-title-shorthand-small);
-}
-
-.empty p {
-  margin: 0 0 8px;
 }
 
 /* ---------- Table boxes ---------- */
@@ -1570,10 +1578,6 @@ body {
   gap: 8px;
   align-items: center;
   margin-top: 8px;
-}
-
-.composer-hint {
-  margin: 6px 0 0;
 }
 
 .talk-list {

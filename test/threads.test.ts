@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { diffLines } from '../src/core/linediff';
 import { commentsCommand } from '../src/server/comments';
 import { hookContext } from '../src/server/hook';
@@ -119,25 +119,23 @@ describe('comments and suggested edits', () => {
     expect(text).not.toContain('private');
   });
 
-  it('gives a waiting agent the comment as it is written, and shows that it waits', async () => {
-    expect(file.state().agent).toBe('none');
+  it('gives a waiting agent the comment as it is written', async () => {
+    const asked = vi.spyOn(file, 'waitThreads');
     const waiting = commentsCommand(path, [], true);
-    await expect.poll(() => file.state().agent).toBe('waiting');
+    await expect.poll(() => asked.mock.calls.length).toBe(1);
     await post('', { spot: { table: null, column: null, fk: null }, text: 'Add audit columns' });
     expect(await waiting).toContain('(the whole schema)\nUser: Add audit columns');
-    expect(file.state().agent).toBe('none');
-    // The hook has asked once: it will with the next message.
-    await hook('a');
-    expect(file.state().agent).toBe('hook');
   });
 
   it('does not lose a comment to an agent that stopped waiting', async () => {
+    const asked = vi.spyOn(file, 'waitThreads');
     const gone = new AbortController();
     const waiting = post('/take', { session: 'a', wait: 20_000 }, gone.signal).catch(() => null);
-    await expect.poll(() => file.state().agent).toBe('waiting');
+    await expect.poll(() => asked.mock.calls.length).toBe(1);
     gone.abort();
     await waiting;
-    await expect.poll(() => file.state().agent, { timeout: 5000 }).toBe('none');
+    // The server has noticed.
+    expect(await asked.mock.results[0]?.value).toEqual([]);
     await post('', { spot: status, text: 'still here' });
     expect(threads()[0]?.messages[0]?.delivered).toBe(false);
     expect(await hook('a')).toContain('still here');
@@ -212,11 +210,11 @@ describe('comments and suggested edits', () => {
       expect(await hook('a')).toBe('');
       // An agent waits at one of them, and gets what is written on either.
       await commentsCommand(path, [], false);
+      const asked = [file, other.file].map((f) => vi.spyOn(f, 'waitThreads'));
       for (const page of [server, other]) {
+        for (const a of asked) a.mockClear();
         const waiting = commentsCommand(path, [], true);
-        await expect
-          .poll(() => [file, other.file].some((f) => f.state().agent === 'waiting'))
-          .toBe(true);
+        await expect.poll(() => asked.some((a) => a.mock.calls.length > 0)).toBe(true);
         await page.post('', { spot: status, text: 'live' });
         expect((await waiting).match(/User: live/g)).toHaveLength(1);
       }
