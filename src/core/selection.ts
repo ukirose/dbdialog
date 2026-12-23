@@ -40,8 +40,11 @@ export function selectionSpot(schema: Schema, sel: Selection): SelectionSpot | n
     span = column.span;
     label = `column ${column.name} of table ${t.name}`;
   }
-  const src = schema.source;
-  // Whole lines, as an editor selection would show them.
+  return spotAt(schema.source, span, label);
+}
+
+/** A stretch of the file as whole lines, as an editor selection would show them. */
+export function spotAt(src: string, span: Span, label: string): SelectionSpot {
   const from = src.lastIndexOf('\n', span.start - 1) + 1;
   const newline = src.indexOf('\n', Math.max(span.end - 1, span.start));
   const to = newline < 0 ? src.length : newline;

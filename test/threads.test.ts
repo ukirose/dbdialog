@@ -11,7 +11,10 @@ import type { State } from '../src/server/state';
 import { SchemaFile } from '../src/server/state';
 import { fixture } from './helpers';
 
-const status = { table: 'loans', column: 'status', fk: null };
+const status = {
+  things: [{ kind: 'column' as const, table: 'loans', column: 'status', part: null }],
+  place: null,
+};
 const rename = {
   op: 'column.update',
   table: 'loans',
@@ -123,7 +126,7 @@ describe('comments and suggested edits', () => {
     const asked = vi.spyOn(file, 'waitThreads');
     const waiting = commentsCommand(path, [], true);
     await expect.poll(() => asked.mock.calls.length).toBe(1);
-    await post('', { spot: { table: null, column: null, fk: null }, text: 'Add audit columns' });
+    await post('', { spot: { things: [], place: null }, text: 'Add audit columns' });
     expect(await waiting).toContain('(the whole schema)\nUser: Add audit columns');
   });
 
@@ -179,10 +182,10 @@ describe('comments and suggested edits', () => {
   it('follows its table and column when they are renamed', async () => {
     await post('', { spot: status, text: 'x' });
     file.apply([rename] as Parameters<SchemaFile['apply']>[0]);
-    expect(threads()[0]?.spot.column).toBe('stage');
+    expect(threads()[0]?.spot.things).toMatchObject([{ table: 'loans', column: 'stage' }]);
     writeFileSync(path, readFileSync(path, 'utf8').replaceAll(/\bloans\b/g, 'lendings'));
     file.reload();
-    expect(threads()[0]?.spot.table).toBe('lendings');
+    expect(threads()[0]?.spot.things).toMatchObject([{ table: 'lendings', column: 'stage' }]);
   });
 
   it('is one discussion on every DBdialog of the schema', async () => {
@@ -309,8 +312,11 @@ describe('comments and suggested edits', () => {
     expect(later.state().threads.map((x) => x.id)).toEqual([2]);
   });
 
-  it('refuses an empty comment and an unknown number', async () => {
+  it('refuses an empty comment, an unknown place and an unknown number', async () => {
     expect((await post('', { spot: status, text: '  ' })).status).toBe(422);
+    const nowhere = { things: [{ kind: 'column', table: 'loans' }], place: null };
+    expect((await post('', { spot: nowhere, text: 'x' })).status).toBe(422);
+    expect(threads()).toEqual([]);
     expect((await post('/reply', { id: 9, text: 'x' })).status).toBe(404);
   });
 });

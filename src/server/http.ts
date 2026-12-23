@@ -4,8 +4,8 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { extname, join, posix, relative, sep } from 'node:path';
-import type { Author, LayoutRoute, Selection, ThreadSpot } from '../core/index';
-import { type Op, OpError } from '../core/index';
+import type { Author, LayoutRoute, Selection } from '../core/index';
+import { type Op, OpError, spotFrom } from '../core/index';
 import { isNotation, type LayoutInput } from './layout';
 import type { SchemaFile, State } from './state';
 
@@ -57,22 +57,6 @@ const MAX_BODY = 1024 * 1024;
 
 /** The longest one request waits for a comment; the client asks again. */
 const MAX_WAIT_MS = 60_000;
-
-function spotFrom(v: unknown): ThreadSpot | null {
-  if (!v || typeof v !== 'object') return null;
-  const { table, column, fk } = v as Partial<ThreadSpot>;
-  const text = (x: unknown) => (typeof x === 'string' && x !== '' ? x : null);
-  const strings = (x: unknown): x is string[] =>
-    Array.isArray(x) && x.every((c) => typeof c === 'string');
-  return {
-    table: text(table),
-    column: text(column),
-    fk:
-      fk && strings(fk.columns) && typeof fk.refTable === 'string'
-        ? { columns: fk.columns, refTable: fk.refTable }
-        : null,
-  };
-}
 
 function send(res: ServerResponse, status: number, body: unknown): void {
   const text = JSON.stringify(body);
@@ -181,7 +165,9 @@ export function createApp(opts: ServerOptions): { server: Server; close: () => v
         return answer(res, () => {
           const ops = Array.isArray(body.ops) && body.ops.length > 0 ? (body.ops as Op[]) : null;
           if (!ops) needText();
-          return file.comment(spotFrom(body.spot), ops, by, text, toAgent);
+          const spot = spotFrom(body.spot);
+          if (body.spot && !spot) throw new OpError('invalid', 'unknown place for a comment');
+          return file.comment(spot, ops, by, text, toAgent);
         });
       case '/reply':
         return answer(res, () => {

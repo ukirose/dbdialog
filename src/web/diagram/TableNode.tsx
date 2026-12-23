@@ -1,14 +1,12 @@
 import {
   AlertIcon,
-  CommentIcon,
-  FileDiffIcon,
   KebabHorizontalIcon,
   PlusIcon,
   TableIcon,
   TrashIcon,
   XIcon,
 } from '@primer/octicons-react';
-import { Handle, type Node, type NodeProps, Position, useStore } from '@xyflow/react';
+import { Handle, type Node, type NodeProps, Position } from '@xyflow/react';
 import {
   type KeyboardEvent,
   memo,
@@ -19,7 +17,8 @@ import {
   useState,
 } from 'react';
 import type { Notation, ViewColumn, ViewTable } from '../../core/view';
-import { type Pin, tableSpot } from '../comments/spots';
+import { PinPlace } from '../comments/Pins';
+import { about, columnThing, keyThing, type Pin, tableThing } from '../comments/spots';
 import { t } from '../i18n';
 import { type ColumnValues, type DiagramActions, DiagramContext, type EditField } from './context';
 import { boxRows, listedKeys } from './geometry';
@@ -36,7 +35,7 @@ export interface TableNodeData extends Record<string, unknown> {
   /** Unrelated to the table or line under the pointer. */
   dim: boolean;
   problems: number;
-  /** Comments and suggestions: column name ('' for the table) → its pin. */
+  /** Comments and suggestions: where on the box (spots.ts) → its pin. */
   pins: Record<string, Pin>;
   showComments: boolean;
   /** Tooltips are translated: a new language must re-render the box. */
@@ -60,47 +59,6 @@ export function textWidth(s: string): number {
   let w = 0;
   for (const ch of s) w += (ch.codePointAt(0) ?? 0) > 0x2e80 ? 2 : 1;
   return w;
-}
-
-/** A pin is never drawn smaller than this part of its size, however small the diagram is. */
-const PIN_LEAST = 0.75;
-
-/**
- * The pin of a row or of a box: comments or suggested edits are here, and it
- * opens them. The "…" of a row stands beside it, and grows with it.
- */
-function PinPlace(props: {
-  table: string;
-  column: string | null;
-  pin: Pin | undefined;
-  act: DiagramActions;
-  children?: React.ReactNode;
-}) {
-  const { pin } = props;
-  // In steps, so that pins are not drawn again at every frame of a zoom.
-  const grow = useStore((s) =>
-    pin ? Math.max(1, Math.round((PIN_LEAST / s.transform[2]) * 4) / 4) : 1,
-  );
-  const Icon = pin?.suggestion ? FileDiffIcon : CommentIcon;
-  const label = pin && t(pin.answered ? 'talk.pinAnswered' : 'talk.pin', { n: pin.count });
-  return (
-    <span className="pin-place" style={grow > 1 ? { transform: `scale(${grow})` } : undefined}>
-      {pin && (
-        <button
-          type="button"
-          className={`pin nodrag${pin.answered ? ' is-answered' : ''}`}
-          aria-label={`${label}: ${props.column ?? props.table}`}
-          data-tip={label}
-          onClick={(e) =>
-            props.act.talk(e.currentTarget, tableSpot(props.table, props.column), false)
-          }
-        >
-          {pin.count > 1 ? pin.count : <Icon size={12} />}
-        </button>
-      )}
-      {props.children}
-    </span>
-  );
 }
 
 /** An input in place of a cell. Enter or leaving it writes, Esc cancels, Tab moves on. */
@@ -267,6 +225,7 @@ function Row(props: {
     <div
       className={classes.join(' ')}
       data-column={c.name}
+      {...about(columnThing(tbl.name, c.name))}
       style={hl ? { background: hl } : undefined}
       onContextMenu={(e) => {
         e.preventDefault();
@@ -292,6 +251,7 @@ function Row(props: {
       </span>
       <span className="cell cell-marks">
         <ColumnMarks
+          tbl={tbl}
           c={c}
           colors={data.fkColors[key] ?? []}
           checks={checks}
@@ -302,20 +262,28 @@ function Row(props: {
       {/* biome-ignore lint/a11y/noStaticElementInteractions: a mouse shortcut; the "…" menu and Tab reach the same edit */}
       <span
         className="cell cell-comment"
+        {...(data.showComments && c.comment && about(columnThing(tbl.name, c.name, 'comment')))}
         data-tip-overflow={editing === 'comment' ? undefined : (c.comment ?? undefined)}
         onDoubleClick={() => act.edit(tbl.name, 'comment', c.name)}
       >
         {editing === 'comment' ? cell('comment', c.comment, false) : data.showComments && c.comment}
       </span>
       {/* biome-ignore lint/a11y/noStaticElementInteractions: a mouse shortcut; the "…" menu and Tab reach the same edit */}
-      <span className="cell cell-type" onDoubleClick={() => act.edit(tbl.name, 'type', c.name)}>
+      <span
+        className="cell cell-type"
+        {...about(columnThing(tbl.name, c.name, 'type'))}
+        onDoubleClick={() => act.edit(tbl.name, 'type', c.name)}
+      >
         {cell('type', c.type, true)}
       </span>
-      <span className="cell cell-null">
+      <span
+        className="cell cell-null"
+        {...(allowsNull(c) && about(columnThing(tbl.name, c.name, 'null')))}
+      >
         {allowsNull(c) && (data.notation === 'idef1x' ? <OptionalNote /> : <NullMark />)}
       </span>
       <span className="cell cell-menu">
-        <PinPlace table={tbl.name} column={c.name} pin={data.pins[c.name]} act={act}>
+        <PinPlace pin={data.pins[`c:${c.name}`]}>
           <button
             type="button"
             className="icon-button row-menu nodrag"
@@ -347,6 +315,7 @@ function KeysSection(props: {
         // biome-ignore lint/a11y/noStaticElementInteractions: pointing at a key lights up its columns; nothing to activate
         <div
           className="tkey"
+          {...about(keyThing(tbl.name, k))}
           key={`${k.id}:${k.text}`}
           onMouseEnter={() => act.hoverKey(tbl.name, k)}
           onMouseLeave={() => act.hoverKey(tbl.name, null)}
@@ -364,6 +333,7 @@ function KeysSection(props: {
               <TrashIcon size={12} />
             </button>
           )}
+          {data.pins[`k:${k.id}`] && <PinPlace pin={data.pins[`k:${k.id}`]} />}
         </div>
       ))}
       {data.picking ? (
@@ -534,6 +504,7 @@ export const TableNode = memo(function TableNode({ data, selected }: NodeProps<T
     <div
       ref={box}
       className={classes.join(' ')}
+      {...about(tableThing(tbl.name))}
       style={data.width ? { width: data.width } : undefined}
     >
       <div className="thead">
@@ -558,9 +529,7 @@ export const TableNode = memo(function TableNode({ data, selected }: NodeProps<T
               {data.problems}
             </span>
           )}
-          {data.pins[''] && (
-            <PinPlace table={tbl.name} column={null} pin={data.pins['']} act={act} />
-          )}
+          {data.pins[''] && <PinPlace pin={data.pins['']} />}
           <button
             type="button"
             className="icon-button thead-menu nodrag"
@@ -584,6 +553,7 @@ export const TableNode = memo(function TableNode({ data, selected }: NodeProps<T
             // biome-ignore lint/a11y/noStaticElementInteractions: a mouse shortcut; the "…" menu and Tab reach the same edit
             <div
               className="thead-comment"
+              {...about(tableThing(tbl.name, 'comment'))}
               onDoubleClick={() => act.edit(tbl.name, 'table-comment')}
             >
               {tbl.comment}
@@ -601,14 +571,6 @@ export const TableNode = memo(function TableNode({ data, selected }: NodeProps<T
           >
             <PlusIcon size={12} />
             {t('table.addColumn')}
-          </button>
-          <button
-            type="button"
-            className="text-button nodrag"
-            onClick={(e) => act.talk(e.currentTarget, tableSpot(tbl.name, data.chosen), true)}
-          >
-            <CommentIcon size={12} />
-            {t('talk.button')}
           </button>
         </div>
       )}

@@ -190,10 +190,12 @@ function ThreadBody(props: {
   );
 }
 
-/** The threads of one place, or a new comment there. */
+/** Some threads, or a new comment on a place. */
 export function TalkCard(props: {
-  /** What it was opened from. */
-  anchor: HTMLElement;
+  /** Where it opens: beside a pin, a button, the point clicked or the area drawn. */
+  at: DOMRect;
+  /** What it was opened from, which gets the focus back. */
+  from: HTMLElement | null;
   spot: ThreadSpot;
   threads: ViewThread[];
   /** Opened to write a new comment, not to read. */
@@ -206,9 +208,9 @@ export function TalkCard(props: {
   const input = useRef<HTMLTextAreaElement>(null);
   // A pin goes when the agent closes its thread, and the card would jump to the
   // corner of the window: it is placed at an empty box where the pin was.
-  const anchor = useRef(props.anchor);
+  const anchor = useRef(props.from);
   const place = useRef<HTMLDivElement>(null);
-  const [{ left, top, width, height }] = useState(() => props.anchor.getBoundingClientRect());
+  const { left, top, width, height } = props.at;
   return (
     <>
       <div ref={place} className="talk-place" style={{ left, top, width, height }} />

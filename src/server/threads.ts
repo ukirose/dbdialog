@@ -14,6 +14,7 @@ import {
   followRenames,
   type Op,
   OpError,
+  spotFrom,
   type Thread,
   type ThreadSpot,
 } from '../core/index';
@@ -177,8 +178,7 @@ function isThread(t: unknown): t is Thread {
   return (
     !!x &&
     Number.isInteger(x.id) &&
-    !!x.spot &&
-    typeof x.spot === 'object' &&
+    spotFrom(x.spot) !== null &&
     Array.isArray(x.messages) &&
     x.messages.length > 0 &&
     (x.ops === null || Array.isArray(x.ops))

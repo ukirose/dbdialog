@@ -2,6 +2,7 @@ import {
   AlertIcon,
   CheckCircleIcon,
   CommentDiscussionIcon,
+  CommentIcon,
   DatabaseIcon,
   DotFillIcon,
   PlusIcon,
@@ -29,7 +30,7 @@ import {
 import '@xyflow/react/dist/style.css';
 import { type PointerEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ColumnSpec, Op } from '../core/ops';
-import type { ThreadMessage, ThreadSpot, ViewThread } from '../core/threads';
+import { type ThreadMessage, type ThreadSpot, type ViewThread, WHOLE } from '../core/threads';
 import type {
   ApiError,
   LayoutRoute,
@@ -48,9 +49,12 @@ import {
   talk,
   useServerState,
 } from './api';
+import { CommentMode } from './comments/CommentMode';
 import { type Mode, ModeMenu, ReadOnly, storedMode, storeMode } from './comments/mode';
-import { pinsOf, spotText, threadsAt } from './comments/spots';
+import { LoosePins } from './comments/Pins';
+import { columnThing, on, pinsOf, spotText, tableThing, threadsAt } from './comments/spots';
 import { TalkCard, type ThreadActions, ThreadList } from './comments/Threads';
+import { elementsOf, mark, markQuotes } from './comments/targets';
 import { BoxMenu, type MenuTarget } from './diagram/BoxMenu';
 import { CanvasToolbar } from './diagram/CanvasToolbar';
 import { assignFkColors, fkKey, fkMuted } from './diagram/colors';
@@ -198,18 +202,18 @@ function Diagram() {
   const [toast, setToast] = useState<Toast | null>(null);
   const [mode, setMode] = useState<Mode>(storedMode);
   const viewing = mode === 'view';
-  /**
-   * The open card: the threads of a place, or one chosen from the list. `ids`:
-   * the ones it opened with, which stay on it when the agent closes them.
-   */
+  /** The open card: some threads, or a new comment. */
   const [card, setCard] = useState<{
+    at: DOMRect;
     /** What it was opened from: a pin, a row of the list, a button. */
-    anchor: HTMLElement;
+    from: HTMLElement | null;
     spot: ThreadSpot;
+    /** The threads it opened with, which stay on it when the agent closes them. */
     ids: number[];
-    one: boolean;
     compose: boolean;
   } | null>(null);
+  /** The comment mode: a click or a drag says what to comment on. */
+  const [commenting, setCommenting] = useState(false);
   /** Counts suggestions: the sidebar's fields go back to what the file says after each. */
   const [suggested, setSuggested] = useState(0);
   const [showComments, setShowComments] = useState(true);
@@ -236,6 +240,7 @@ function Diagram() {
   const pendingPos = useRef<Record<string, Position>>({});
   const altDown = useRef(false);
   const canvas = useRef<HTMLDivElement>(null);
+  const main = useRef<HTMLElement>(null);
   const tables = useMemo(() => state?.schema.tables ?? [], [state]);
   const colors = useMemo(() => assignFkColors(tables), [tables]);
 
@@ -286,15 +291,38 @@ function Diagram() {
     setNewTableAt(null);
     setMenu(null);
     setCard(null);
+    setCommenting(false);
   };
+  const toggleCommenting = useCallback(() => {
+    setHover(null);
+    setEditing(null);
+    setPicking(null);
+    setCard(null);
+    setCommenting((v) => !v && modeRef.current !== 'view');
+  }, []);
+  const cardOpen = card !== null;
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey || cardOpen) return;
+      const el = e.target as HTMLElement;
+      const typing =
+        /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) || el.closest('[role=menu], [role=dialog]');
+      if (e.key === 'Escape' ? commenting : e.key === 'c' && !typing) {
+        e.preventDefault();
+        toggleCommenting();
+      }
+    };
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  }, [commenting, cardOpen, toggleCommenting]);
 
   const threads = useMemo(() => state?.threads ?? [], [state]);
   /** The threads the open card shows. */
-  const cardThreads = useMemo(() => {
-    if (!card) return [];
-    const here = card.one ? [] : threadsAt(card.spot, tables, threads);
-    return threads.filter((x) => card.ids.includes(x.id) || here.includes(x));
-  }, [card, threads, tables]);
+  const cardThreads = useMemo(
+    () => threads.filter((x) => card?.ids.includes(x.id)),
+    [card, threads],
+  );
+  const pins = useMemo(() => pinsOf(tables, viewing ? [] : threads), [tables, threads, viewing]);
   const threadActions = useMemo<ThreadActions>(() => {
     const took = (r: OpResult) => {
       if (r.ok) setState(r.state);
@@ -535,7 +563,7 @@ function Diagram() {
                 x.name !== selected &&
                 (spot ? !spot.names.has(x.name) : flowOf ? !flowTables.has(x.name) : false),
               problems: problems[x.name] ?? 0,
-              pins: viewing ? {} : pinsOf(x, threads),
+              pins: pins.boxes[x.name] ?? {},
               showComments,
               lang,
               width: widthOf(x.name),
@@ -581,8 +609,7 @@ function Diagram() {
     colDraft,
     picking,
     newTableAt,
-    threads,
-    viewing,
+    pins,
     setNodes,
   ]);
 
@@ -662,13 +689,39 @@ function Diagram() {
   );
   // Rebuilt on a language change too: the label of an ignored REFERENCES is translated.
   const edges = useMemo(
-    () => (lang ? buildEdges(tables, boxes, colors, emphasis, routes, notation) : []),
-    [tables, boxes, colors, emphasis, routes, notation, lang],
+    () => (lang ? buildEdges(tables, boxes, colors, emphasis, routes, notation, pins.lines) : []),
+    [tables, boxes, colors, emphasis, routes, notation, pins, lang],
   );
 
+  // What the open card is about shows on the page.
+  const cardThings = useMemo(
+    () => (cardThreads.length ? cardThreads.flatMap((x) => x.spot.things) : card?.spot.things),
+    [card, cardThreads],
+  );
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the elements are other ones when the boxes or the sidebar change
+  useEffect(() => {
+    if (!cardThings) return;
+    mark(elementsOf(cardThings));
+    markQuotes(cardThings);
+    return () => {
+      mark([]);
+      markQuotes([]);
+    };
+  }, [cardThings, nodes, selected]);
+
   // The boxes call back through one stable object; it reads the latest state from here.
-  const latest = useRef({ tables, threads, showComments, picking, run, flow, newTableAt, mode });
-  latest.current = { tables, threads, showComments, picking, run, flow, newTableAt, mode };
+  const latest = useRef({
+    tables,
+    pins,
+    showComments,
+    picking,
+    run,
+    flow,
+    newTableAt,
+    mode,
+    cardOpen,
+  });
+  latest.current = { tables, pins, showComments, picking, run, flow, newTableAt, mode, cardOpen };
 
   const actions = useMemo<DiagramActions>(() => {
     const now = () => latest.current;
@@ -775,10 +828,18 @@ function Diagram() {
         menuAnchor.current = anchor;
         setMenu({ table, column });
       },
-      talk(anchor, spot, compose) {
+      talk(anchor, thing, compose) {
         setToast(null); // It would cover the card.
-        const ids = threadsAt(spot, now().tables, now().threads).map((x) => x.id);
-        setCard({ anchor, spot, ids, one: false, compose });
+        const ids = compose ? [] : threadsAt(thing, now().tables, now().pins);
+        const at = anchor.getBoundingClientRect();
+        setCard({ at, from: anchor, spot: on(thing), ids, compose });
+      },
+      openPin(anchor, { ids, spot }) {
+        setToast(null);
+        setCard({ at: anchor.getBoundingClientRect(), from: anchor, spot, ids, compose: false });
+      },
+      pointAt(pin) {
+        if (!now().cardOpen) mark(pin ? elementsOf(pin.things) : []);
       },
       openColumnDraft(table, after) {
         toFullSize(table);
@@ -962,8 +1023,32 @@ function Diagram() {
     if (boxes.length) saveLayout(Object.fromEntries(boxes.map((n) => [n.id, n.position])));
   }, []);
 
-  const goTo = (table: string) =>
-    flow.fitView({ nodes: [{ id: table }], duration: 300, maxZoom: 1.2, padding: 0.6 });
+  const goTo = (...names: string[]) =>
+    flow.fitView({
+      nodes: names.map((id) => ({ id })),
+      duration: 300,
+      maxZoom: 1.2,
+      padding: names.length > 1 ? 0.2 : 0.6,
+    });
+  const goToSpot = ({ things, place }: ThreadSpot) => {
+    const names = things.map((x) => x.table).filter((x) => tables.some((y) => y.name === x));
+    if (names.length) goTo(...new Set(names));
+    else if (place) flow.setCenter(place.x, place.y, { zoom: flow.getZoom(), duration: 300 });
+  };
+
+  /** An empty place of the diagram, and up to two tables that are near it. */
+  const placeAt = (clientX: number, clientY: number) => {
+    const { x, y } = flow.screenToFlowPosition({ x: clientX, y: clientY });
+    const away = (b: Box) =>
+      Math.hypot(Math.max(b.x - x, 0, x - b.x - b.width), Math.max(b.y - y, 0, y - b.y - b.height));
+    const near = Object.entries(boxes)
+      .map(([name, b]) => ({ name, d: away(b) }))
+      .filter((b) => b.d < 400)
+      .sort((a, b) => a.d - b.d)
+      .slice(0, 2)
+      .map((b) => b.name);
+    return { x: Math.round(x), y: Math.round(y), near };
+  };
 
   const showAll = () => {
     flow.fitView({ padding: around(canvas.current), duration: 300 });
@@ -1126,6 +1211,17 @@ function Diagram() {
                 {t('toolbar.addTable')}
               </Button>
             )}
+            {!viewing && (
+              <Button
+                size="small"
+                leadingVisual={CommentIcon}
+                aria-pressed={commenting}
+                data-tip={t('talk.modeTip')}
+                onClick={toggleCommenting}
+              >
+                {t('talk.mode')}
+              </Button>
+            )}
             <ModeMenu mode={mode} onChange={changeMode} />
             <Select
               size="small"
@@ -1156,10 +1252,10 @@ function Diagram() {
             {t('app.missing', { file: state.schema.file })}
           </Flash>
         )}
-        <main className="main">
+        <main ref={main} className={`main${commenting ? ' is-commenting' : ''}`}>
           <div
             ref={canvas}
-            className={`canvas${connecting ? ' is-connecting' : ''}${viewing ? ' is-view' : ''}`}
+            className={`canvas${connecting ? ' is-connecting' : ''}${viewing || commenting ? ' is-view' : ''}`}
           >
             <Markers />
             <ReactFlow
@@ -1176,11 +1272,13 @@ function Diagram() {
               onPaneClick={() => select(null)}
               onNodeDragStop={onNodeDragStop}
               onNodeMouseEnter={(_e, n) =>
-                n.type === 'table' && setHover({ kind: 'table', name: n.id })
+                n.type === 'table' && !commenting && setHover({ kind: 'table', name: n.id })
               }
               onNodeMouseLeave={() => setHover(null)}
               onEdgeMouseEnter={(_e, e) =>
-                e.data && setHover({ kind: 'fk', table: e.data.table, fkId: e.data.fk.id })
+                e.data &&
+                !commenting &&
+                setHover({ kind: 'fk', table: e.data.table, fkId: e.data.fk.id })
               }
               onEdgeMouseLeave={() => setHover(null)}
               nodesDraggable={!viewing}
@@ -1194,6 +1292,11 @@ function Diagram() {
             >
               <Background variant={BackgroundVariant.Dots} gap={20} size={1.2} />
               <OverviewMap />
+              <LoosePins
+                pins={pins.loose}
+                layout={nodes}
+                writing={card?.compose ? card.spot.place : null}
+              />
             </ReactFlow>
             {tables.length === 0 && !newTableAt && (
               <div className="empty">
@@ -1268,18 +1371,18 @@ function Diagram() {
                         onOpen={(anchor, x) => {
                           setToast(null);
                           setCard({
-                            anchor,
+                            at: anchor.getBoundingClientRect(),
+                            from: anchor,
                             spot: x.spot,
                             ids: [x.id],
-                            one: true,
                             compose: false,
                           });
-                          if (tables.some((y) => y.name === x.spot.table))
-                            goTo(x.spot.table as string);
+                          goToSpot(x.spot);
                         }}
-                        onNew={(anchor) =>
-                          actions.talk(anchor, { table: null, column: null, fk: null }, true)
-                        }
+                        onNew={(anchor) => {
+                          const at = anchor.getBoundingClientRect();
+                          setCard({ at, from: anchor, spot: WHOLE, ids: [], compose: true });
+                        }}
                       />
                     )}
                   </Overview>
@@ -1312,15 +1415,28 @@ function Diagram() {
           }}
           comment={(table, column) => {
             const anchor = menuAnchor.current;
-            if (anchor) actions.talk(anchor, { table, column, fk: null }, true);
+            const thing = column ? columnThing(table, column) : tableThing(table);
+            if (anchor) actions.talk(anchor, thing, true);
           }}
           startPick={actions.startPick}
           setWidth={actions.setWidth}
         />
+        {commenting && (
+          <CommentMode
+            root={main}
+            busy={cardOpen}
+            placeAt={placeAt}
+            onPick={(spot, at) => {
+              setToast(null);
+              setCard({ at, from: null, spot, ids: [], compose: true });
+            }}
+          />
+        )}
         {card && (
           <TalkCard
             key={`${card.ids.join()}:${JSON.stringify(card.spot)}`}
-            anchor={card.anchor}
+            at={card.at}
+            from={card.from}
             spot={card.spot}
             threads={cardThreads}
             compose={card.compose}

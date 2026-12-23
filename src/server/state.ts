@@ -20,7 +20,7 @@ import {
   type Thread,
   type ThreadAnswer,
   type ThreadSpot,
-  threadSpot,
+  threadSpots,
   toView,
   type ViewSchema,
   type ViewThread,
@@ -187,7 +187,7 @@ export class SchemaFile {
     this.emit();
     return fresh.map((t) => ({
       thread: this.viewOf(t),
-      spot: threadSpot(this.schema, t.spot),
+      spots: threadSpots(this.schema, t.spot),
       file: this.path,
     }));
   }

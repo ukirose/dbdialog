@@ -142,7 +142,13 @@ A selection goes to each session once; after that, only a new one does. Running 
 
 ### Commenting to the agent, and suggesting edits
 
-Comment on a table or a row from its "…" menu (right-click a row), on a foreign key from the sidebar, or on the whole schema from the sidebar with nothing selected. The agent gets the comment with its place in the file and the SQL there; its answer shows on the diagram, and the pin on the row turns solid. Uncheck _Send to the agent_ to keep a note to yourself.
+Press _Comment_ in the top bar (or <kbd>C</kbd>), then:
+
+- **Click** what you mean: a table, a column, only its type or its `NULL`, a mark such as `CHECK`, the line of a foreign key, a warning in the sidebar, or an empty place of the diagram.
+- **Drag** an area around several things: rows, tables, lines.
+- **Select** words in the SQL of a table in the sidebar.
+
+Without the mouse, the "…" menu of a table or a row does the same for that one. The agent gets the comment with the lines of the file it is about; its answer shows on the diagram, and the pin of the comment turns solid. Uncheck _Send to the agent_ to keep a note to yourself.
 
 The mode in the top bar decides what an edit on the diagram does:
 
