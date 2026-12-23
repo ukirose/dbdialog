@@ -64,8 +64,6 @@ export const en = {
   'mark.ak': 'Alternate key (a UNIQUE key). The columns with the same number form one key',
   'overview.howto': 'Editing',
   'empty.title': 'No tables yet',
-  'empty.body':
-    'Add one here, or ask your coding agent to write CREATE TABLE statements into the file.',
   'fk.removePair': 'Remove this pair',
   'common.close': 'Close',
   'common.delete': 'Delete',

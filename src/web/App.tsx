@@ -1193,7 +1193,6 @@ function Diagram() {
               <div className="empty">
                 <TableIcon size={24} />
                 <h2>{t('empty.title')}</h2>
-                <p>{t('empty.body')}</p>
                 {!viewing && (
                   <Button variant="primary" leadingVisual={PlusIcon} onClick={addTable}>
                     {t('toolbar.addTable')}

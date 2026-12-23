@@ -59,8 +59,6 @@ export const ja: Record<MessageKey, Message> = {
   'mark.ak': '代替キー（UNIQUE キー）。同じ番号の列で1つのキー',
   'overview.howto': '編集のしかた',
   'empty.title': '表はまだありません',
-  'empty.body':
-    'ここで追加するか、コーディングエージェントに CREATE TABLE をファイルへ書いてもらってください。',
   'fk.removePair': 'この組を外す',
   'common.close': '閉じる',
   'common.delete': '削除',

@@ -299,10 +299,6 @@ body {
   font: var(--text-title-shorthand-small);
 }
 
-.empty p {
-  margin: 0 0 8px;
-}
-
 /* ---------- Table boxes ---------- */
 
 /* One grid per box: every row shares the column tracks (subgrid), so names,
