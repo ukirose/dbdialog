@@ -6,6 +6,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import {
   type Author,
   applyOps,
+  type DiffLine,
   type LayoutRoute,
   type Notation,
   type Op,
@@ -26,6 +27,7 @@ import {
   type ViewThread,
   viewThread,
 } from '../core/index';
+import { mergeLines } from '../core/linediff';
 import { type LayoutInput, LayoutStore } from './layout';
 import { ThreadStore } from './threads';
 
@@ -35,6 +37,31 @@ export type Listener = (state: State) => void;
 
 /** A selection as `dbdialog hook` gets it: where it is, in which file, and when it was made. */
 export type SelectionAnswer = SelectionSpot & { file: string; at: number };
+
+/** An edit of the file, to take it back. */
+interface Edit {
+  before: string;
+  after: string;
+  /** The renames in it: positions and comments follow them. */
+  renames: Op[];
+  /** The suggestion it applied. `undone`: how that is closed once this is taken back; null: open. */
+  suggestion?: { id: number; undone: DiffLine[] | null; record: DiffLine[] };
+}
+
+const MOST_EDITS = 200;
+
+/** The renames that lead back, last one first. */
+function inverse(renames: Op[]): Op[] {
+  return renames.toReversed().flatMap((op): Op[] => {
+    if (op.op === 'table.rename') return [{ op: 'table.rename', table: op.to, to: op.table }];
+    if (op.op !== 'column.update' || !op.set.name) return [];
+    const { table, column, set } = op;
+    return [{ op: 'column.update', table, column: set.name as string, set: { name: column } }];
+  });
+}
+
+const errorsIn = (text: string) =>
+  toView(parseSchema(text), '', 0).diagnostics.filter((d) => d.severity === 'error').length;
 
 export class SchemaFile {
   private text = '';
@@ -95,6 +122,41 @@ export class SchemaFile {
     };
   }
 
+  /** The edits made here that can be taken back. A restart does not use their numbers again. */
+  private readonly edits = new Map<number, Edit>();
+  private lastEdit = Date.now();
+
+  private remember(edit: Edit): number {
+    this.edits.set(++this.lastEdit, edit);
+    for (const id of this.edits.keys()) if (id <= this.lastEdit - MOST_EDITS) this.edits.delete(id);
+    return this.lastEdit;
+  }
+
+  /**
+   * Takes an edit back. What was written to the file since, by an agent or an
+   * editor, stays; when that changed the same lines, nothing is done.
+   */
+  takeBack(id: number): State {
+    const e = this.edits.get(id);
+    if (!e) throw new OpError('not-found', 'this edit can no longer be undone');
+    const current = this.current();
+    const next = current === e.after ? e.before : mergeLines(e.after, e.before, current);
+    if (next === null || (current !== e.after && errorsIn(next) > errorsIn(current)))
+      throw new OpError('conflict', 'the same lines were changed since');
+    this.edits.delete(id);
+    const renames = inverse(e.renames);
+    this.replace(next, renames);
+    if (e.suggestion) this.threads.setApplied(e.suggestion.id, e.suggestion.undone);
+    const suggestion = e.suggestion && {
+      id: e.suggestion.id,
+      undone: e.suggestion.undone ? null : e.suggestion.record,
+      record: e.suggestion.record,
+    };
+    const edit = this.remember({ before: current, after: next, renames, suggestion });
+    this.emit();
+    return { ...this.state(), edit };
+  }
+
   /** Threads as last shown: a suggestion's diff is computed again only for a new text. */
   private readonly views = new WeakMap<Thread, { version: number; view: ViewThread }>();
 
@@ -148,9 +210,9 @@ export class SchemaFile {
     const t = this.threads.find(id, true);
     if (!t.ops) throw new OpError('invalid', `${id} is a comment, not a suggested edit`);
     const { diff } = this.viewOf(t);
-    this.write(t.ops);
+    const edit = this.write(t.ops, { id, undone: null, record: diff ?? [] });
     this.threads.close(this.threads.find(id), 'applied', diff);
-    return this.commented();
+    return { ...this.commented(), edit };
   }
 
   clearClosed(): State {
@@ -274,9 +336,9 @@ export class SchemaFile {
 
   /** Applies edits from the diagram to the file. Throws OpError when refused. */
   apply(ops: Op[]): State {
-    this.write(ops);
+    const edit = this.write(ops);
     this.emit();
-    return this.state();
+    return { ...this.state(), edit };
   }
 
   /** The file as it is on disk now. */
@@ -286,14 +348,22 @@ export class SchemaFile {
     return text;
   }
 
-  private write(ops: Op[]): void {
+  /** Writes edits to the file; the number to take them back with, if they changed it. */
+  private write(ops: Op[], suggestion?: Edit['suggestion']): number | undefined {
     const current = this.current();
     const next = applyOps(current, ops);
-    if (next !== current) writeFileSync(this.path, next);
-    for (const op of ops) {
-      if (op.op === 'table.rename') this.layout.rename(op.table, op.to);
-    }
-    this.threads.follow(ops);
+    const renames = ops.filter(
+      (op) => op.op === 'table.rename' || (op.op === 'column.update' && op.set.name),
+    );
+    this.replace(next, renames);
+    if (next === current) return undefined;
+    return this.remember({ before: current, after: next, renames, suggestion });
+  }
+
+  private replace(next: string, renames: Op[]): void {
+    if (next !== this.current()) writeFileSync(this.path, next);
+    for (const op of renames) if (op.op === 'table.rename') this.layout.rename(op.table, op.to);
+    this.threads.follow(renames);
     if (next !== this.text || this.missing) {
       this.missing = false;
       this.setText(next);

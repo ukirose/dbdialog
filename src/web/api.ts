@@ -34,6 +34,9 @@ const HEADERS = { 'Content-Type': 'application/json', 'X-Dbdialog': '1' };
 
 export const sendOps = (ops: Op[]) => post('/api/ops', { ops });
 
+/** Takes back an edit by the number its answer had (ServerState.edit). */
+export const undoEdit = (id: number) => post('/api/undo', { id });
+
 /** Comments and suggested edits (core/threads.ts). A suggestion is checked, not written. */
 export const talk = {
   create: (spot: ThreadSpot, text: string, send: boolean) =>

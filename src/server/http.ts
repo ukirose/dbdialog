@@ -249,6 +249,17 @@ export function createApp(opts: ServerOptions): { server: Server; close: () => v
       answer(res, () => file.apply(ops));
       return;
     }
+    // Takes an edit back; undoing that is an edit too, with a number of its own.
+    if (req.method === 'POST' && url === '/api/undo') {
+      let id = Number.NaN;
+      try {
+        id = Number((JSON.parse(await readBody(req)) as { id?: unknown }).id);
+      } catch {
+        // Not a number: refused below.
+      }
+      answer(res, () => file.takeBack(id));
+      return;
+    }
     // Comments and suggested edits: /api/threads makes one, /api/threads/<verb> goes on with it.
     if (req.method === 'POST' && url.startsWith('/api/threads')) {
       await threads(req, res, url.slice('/api/threads'.length));

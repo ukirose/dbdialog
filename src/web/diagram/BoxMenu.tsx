@@ -30,7 +30,6 @@ export function BoxMenu(props: {
   width: number | null;
   onClose: () => void;
   run: Run;
-  confirm: (title: string, content: string) => Promise<boolean>;
   edit: (table: string, field: EditField, column?: string | null) => void;
   addColumn: (table: string, after: string | null) => void;
   details: (table: string, column: string | null) => void;
@@ -144,14 +143,7 @@ export function BoxMenu(props: {
       <ActionList.Divider />
       <ActionList.Item
         variant="danger"
-        onSelect={async () => {
-          if (
-            !(await props.confirm(
-              t('column.delete'),
-              t('column.deleteConfirm', { column: c.name }),
-            ))
-          )
-            return;
+        onSelect={() => {
           const op: Op = { op: 'column.delete', table: tbl.name, column: c.name };
           run([op], [{ ...op, cascade: true }]);
         }}
@@ -190,11 +182,7 @@ export function BoxMenu(props: {
       <ActionList.Divider />
       <ActionList.Item
         variant="danger"
-        onSelect={async () => {
-          if (
-            !(await props.confirm(t('table.delete'), t('table.deleteConfirm', { table: tbl.name })))
-          )
-            return;
+        onSelect={() => {
           const op: Op = { op: 'table.delete', table: tbl.name };
           run([op], [{ ...op, cascade: true }]);
         }}

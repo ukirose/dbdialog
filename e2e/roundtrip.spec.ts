@@ -397,7 +397,6 @@ test('the automatic layout routes every line around the boxes, and keeps it afte
   page,
 }) => {
   await page.getByRole('button', { name: 'Auto layout' }).click();
-  await page.getByRole('alertdialog').getByRole('button', { name: 'Auto layout' }).click();
   await expect.poll(() => Object.keys(savedLayout().routes ?? {}).length).toBeGreaterThan(10);
   await page.waitForTimeout(600);
   expect(await linesBehindBoxes(page)).toEqual([]);
@@ -841,6 +840,63 @@ test('scrolling moves the diagram, also while commenting; with Ctrl it zooms', a
   await expect.poll(async () => (await view()).zoom).toBeGreaterThan(before.zoom);
 });
 
+test('Ctrl+Z takes back edits, deletions and moves, and Shift does them again', async ({
+  page,
+}) => {
+  const before = read();
+  const row = node(page, 'loans').locator('.trow[data-column="fee"]');
+  const undo = () => page.keyboard.press('Control+z');
+  await row.locator('.cell-type').dblclick();
+  await page.locator('.cell-input').fill('DECIMAL(9,2)');
+  await page.keyboard.press('Enter');
+  await expect.poll(read).toContain('DECIMAL(9,2)');
+  await expect(page.locator('.cell-input')).toHaveCount(0);
+  // Deleted at once, with a way back beside the news.
+  await node(page, 'loan_files').hover();
+  await node(page, 'loan_files').locator('.thead-menu').click();
+  await page.getByRole('menuitem', { name: 'Delete this table' }).click();
+  await expect(node(page, 'loan_files')).toHaveCount(0);
+  await page.getByRole('status').getByRole('button', { name: 'Undo' }).click();
+  await expect(node(page, 'loan_files')).toBeVisible();
+  await undo();
+  await expect.poll(read).toBe(before);
+  await page.keyboard.press('Control+Shift+z');
+  await expect.poll(read).toContain('DECIMAL(9,2)');
+  await undo();
+  await expect.poll(read).toBe(before);
+
+  await page.getByRole('button', { name: 'Fit view' }).click(); // Editing had zoomed in.
+  await page.waitForTimeout(400);
+  const box = node(page, 'members');
+  const at = () => box.evaluate((el) => (el as HTMLElement).style.transform);
+  const from = await at();
+  const [x, y] = await middle(box.locator('.thead-name'));
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 3, y + 3);
+  await page.mouse.move(x + 60, y + 60, { steps: 4 });
+  await page.mouse.up();
+  expect(await at()).not.toBe(from);
+  await undo();
+  await expect.poll(at).toBe(from);
+  // Two steps, two quick keys.
+  for (const type of ['DECIMAL(8,2)', 'DECIMAL(7,2)']) {
+    await row.locator('.cell-type').dblclick();
+    await page.locator('.cell-input').fill(type);
+    await page.keyboard.press('Enter');
+    await expect.poll(read).toContain(type);
+    await expect(page.locator('.cell-input')).toHaveCount(0); // It would take the key for its text.
+  }
+  await undo();
+  await undo();
+  await expect.poll(read).toBe(before);
+  // In a field, it is the typing that is taken back.
+  await page.getByRole('button', { name: 'Chat', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Message to the agent' }).fill('x');
+  await undo();
+  expect(await at()).toBe(from);
+});
+
 test('the chat in the sidebar knows what is chosen, and shows the answer', async ({ page }) => {
   await clearThreads(page);
   await page.getByRole('button', { name: 'Chat', exact: true }).click();
@@ -919,7 +975,10 @@ test('the whole diagram shows above the bar at the bottom', async ({ page }) => 
 });
 
 test('a dialog covers the bar at the bottom', async ({ page }) => {
-  await page.getByRole('button', { name: 'Auto layout' }).click();
+  // Other tables reference it: this is still asked.
+  await node(page, 'tenants').hover();
+  await node(page, 'tenants').locator('.thead-menu').click();
+  await page.getByRole('menuitem', { name: 'Delete this table' }).click();
   await expect(page.getByRole('alertdialog')).toBeVisible();
   const barIsOnTop = await page.locator('.canvas-toolbar').evaluate((el) => {
     const r = el.getBoundingClientRect();
