@@ -58,6 +58,8 @@ export function keyAction(e: Press): KeyAction | null {
   return null;
 }
 
+/** A field that takes back its own typing. */
+const TEXT = 'textarea, input:not([type=checkbox], [type=radio])';
 const DIAGRAM_ONLY = /^(edit|addColumn|delete|leave|(move-)?(up|down|left|right))$/;
 /** Pressed once, not again and again while the key is held. */
 const ONCE = /^(edit|addColumn|delete|addTable|comment|help)$/;
@@ -76,11 +78,13 @@ export function useKeys(act: (action: KeyAction, focused: HTMLElement) => boolea
       const action = e.isComposing ? null : keyAction(e);
       if (!action) return;
       const el = e.target as HTMLElement;
-      const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName);
       if (e.metaKey || e.ctrlKey) {
-        // A field takes back its own typing.
-        if (typing && (action === 'undo' || action === 'redo')) return;
-      } else if (typing || el.closest('[role=menu], [role=dialog], [role=alertdialog]')) return;
+        if (el.matches(TEXT) && (action === 'undo' || action === 'redo')) return;
+      } else if (
+        /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) ||
+        el.closest('[role=menu], [role=dialog], [role=alertdialog]')
+      )
+        return;
       if (DIAGRAM_ONLY.test(action)) {
         if (!(el.closest('.canvas') || (el === document.body && !sidebar))) return;
         if (/^(edit|addColumn)$/.test(action) && el.closest('button, a')) return;
