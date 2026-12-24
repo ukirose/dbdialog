@@ -129,6 +129,16 @@ export class ThreadStore {
     this.write();
   }
 
+  /** Opens a suggestion again whose edit was taken back, or closes it with its edit again. */
+  setApplied(id: number, record: DiffLine[] | null): void {
+    this.reload();
+    const t = this.threads.find((x) => x.id === id);
+    if (!t) return;
+    t.closed = record ? 'applied' : null;
+    t.record = record;
+    this.tryWrite();
+  }
+
   /** Forgets every closed thread. */
   clearClosed(): void {
     this.reload();

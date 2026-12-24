@@ -29,7 +29,6 @@ import {
   ConnectionMode,
   type EdgeMouseHandler,
   type NodeMouseHandler,
-  type OnNodeDrag,
   ReactFlow,
   ReactFlowProvider,
   SelectionMode,
@@ -56,6 +55,7 @@ import {
   saveSelection,
   sendOps,
   talk,
+  undoEdit,
   useServerState,
 } from './api';
 import { Chat } from './comments/Chat';
@@ -92,6 +92,7 @@ import { NewTableNode, type NewTableNodeType } from './diagram/NewTableNode';
 import { OverviewMap } from './diagram/OverviewMap';
 import { TableNode, type TableNodeType } from './diagram/TableNode';
 import { inferForeignKey } from './fkInference';
+import { type Places, type Step, useHistory } from './history';
 import { applyDefault, chooseLang, getLang, type Lang, t } from './i18n';
 import { TypeOptions } from './panel/controls';
 import { Help, Overview } from './panel/Overview';
@@ -350,6 +351,77 @@ function Diagram() {
   const chatShownRef = useRef(chatShown);
   chatShownRef.current = chatShown;
   const pins = useMemo(() => pinsOf(tables, viewing ? [] : threads), [tables, threads, viewing]);
+  const placesOf = (names: string[]): Places =>
+    Object.fromEntries(
+      names.flatMap((name) => {
+        const at = flow.getNode(name)?.position;
+        return at ? [[name, { x: at.x, y: at.y, w: widthOf(name) ?? 0 }]] : [];
+      }),
+    );
+  const place = async (places: Places, lines?: Record<string, LayoutRoute>) => {
+    setNodes((prev) =>
+      prev.map((n) => {
+        const to = places[n.id];
+        return to ? { ...n, position: { x: to.x, y: to.y } } : n;
+      }),
+    );
+    const w = Object.entries(places).map(([name, p]) => [name, p.w || null]);
+    setWidths((had) => ({ ...had, ...Object.fromEntries(w) }));
+    if (lines) setLocalRoutes(lines);
+    const saved = await saveLayout(places, lines);
+    if (saved) setState(saved);
+  };
+  const history = useHistory(async (step) => {
+    if (step.kind === 'layout') {
+      const back: Step = {
+        kind: 'layout',
+        places: placesOf(Object.keys(step.places)),
+        ...(step.routes && { routes: routes ?? {} }),
+      };
+      await place(step.places, step.routes);
+      return back;
+    }
+    const r = step.kind === 'edit' ? await undoEdit(step.id) : await talk.resolve(step.id);
+    if (!r.ok) {
+      const later = r.error.code === 'network';
+      setToast({ text: later ? errorText(r.error) : t('undo.blocked'), tone: 'error' });
+      return later ? 'later' : null;
+    }
+    setToast(null);
+    setState(r.state);
+    return step.kind === 'edit' && r.state.edit !== undefined
+      ? { kind: 'edit', id: r.state.edit }
+      : null;
+  });
+  /** Something done that ⌘Z takes back, and so does the button beside `text`, if given. */
+  const done = useCallback(
+    (step: Step, text?: string) => {
+      history.remember(step);
+      if (text)
+        setToast({
+          text,
+          tone: 'info',
+          action: { label: t('common.undo'), run: () => history.undo(step) },
+        });
+    },
+    [history],
+  );
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey) || e.altKey || modeRef.current === 'view') return;
+      const k = e.key.toLowerCase();
+      const again = (k === 'z' && e.shiftKey) || (k === 'y' && e.ctrlKey);
+      // A field takes back its own typing.
+      if (!(k === 'z' || again) || /^(INPUT|TEXTAREA)$/.test((e.target as HTMLElement).tagName))
+        return;
+      e.preventDefault();
+      if (again) history.redo();
+      else history.undo();
+    };
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  }, [history]);
+
   const threadActions = useMemo<ThreadActions>(() => {
     const took = (r: OpResult) => {
       if (r.ok) setState(r.state);
@@ -366,10 +438,18 @@ function Diagram() {
       reply: async (id, text, send) => written(await talk.reply(id, text, send)),
       chat: (spot) => async (text) => took(await talk.chat(spot, text)),
       resolve: async (id) => took(await talk.resolve(id)),
-      apply: async (id) => took(await talk.apply(id)),
+      apply: async (id) => {
+        const r = await history.inTurn(async () => {
+          const answer = await talk.apply(id);
+          if (answer.ok && answer.state.edit !== undefined)
+            done({ kind: 'edit', id: answer.state.edit });
+          return answer;
+        });
+        return took(r);
+      },
       clear: async () => took(await talk.clear()),
     };
-  }, [setState]);
+  }, [setState, done, history]);
 
   // What the agent says shows at once, also when it closes the thread with it:
   // on the open card, or else in a notice.
@@ -400,24 +480,21 @@ function Diagram() {
     async function runOps(ops: Op[], cascade?: Op[]): Promise<boolean> {
       const how = modeRef.current;
       if (how === 'view') return false;
-      const r = how === 'suggest' ? await talk.suggest(ops) : await sendOps(ops);
+      const r = await history.inTurn(async () => {
+        const answer = how === 'suggest' ? await talk.suggest(ops) : await sendOps(ops);
+        if (!answer.ok) return answer;
+        if (how === 'suggest') {
+          const id = answer.state.threads.at(-1)?.id;
+          if (id !== undefined) done({ kind: 'suggestion', id }, t('suggest.made'));
+        } else if (answer.state.edit !== undefined) {
+          const deletes = ops.some((op) => op.op.endsWith('.delete'));
+          done({ kind: 'edit', id: answer.state.edit }, deletes ? t('undo.deleted') : undefined);
+        }
+        return answer;
+      });
       if (r.ok) {
         setState(r.state);
-        if (how === 'suggest') {
-          setSuggested((n) => n + 1);
-          const id = r.state.threads.at(-1)?.id;
-          setToast({
-            text: t('suggest.made'),
-            tone: 'info',
-            action:
-              id === undefined
-                ? undefined
-                : {
-                    label: t('common.undo'),
-                    run: () => talk.resolve(id).then((x) => x.ok && setState(x.state)),
-                  },
-          });
-        }
+        if (how === 'suggest') setSuggested((n) => n + 1);
         return true;
       }
       if (
@@ -435,7 +512,7 @@ function Diagram() {
       setToast({ text: errorText(r.error), tone: 'error' });
       return false;
     },
-    [setState, confirmDialog],
+    [setState, confirmDialog, done, history],
   );
 
   const widthOf = useCallback(
@@ -766,8 +843,20 @@ function Diagram() {
     newTableAt,
     mode,
     cardOpen,
+    placesOf,
   });
-  latest.current = { tables, pins, showComments, picking, run, flow, newTableAt, mode, cardOpen };
+  latest.current = {
+    tables,
+    pins,
+    showComments,
+    picking,
+    run,
+    flow,
+    newTableAt,
+    mode,
+    cardOpen,
+    placesOf,
+  };
 
   const actions = useMemo<DiagramActions>(() => {
     const now = () => latest.current;
@@ -939,6 +1028,7 @@ function Diagram() {
         now().run([{ op: 'key.delete', table, target: { id: key.id, text: key.text } }]);
       },
       setWidth(table, width) {
+        done({ kind: 'layout', places: now().placesOf([table]) });
         setWidths((w) => ({ ...w, [table]: width }));
         const n = now().flow.getNode(table);
         if (n) saveLayout({ [table]: { x: n.position.x, y: n.position.y, w: width ?? 0 } });
@@ -984,7 +1074,7 @@ function Diagram() {
         return now().flow.getZoom();
       },
     };
-  }, []);
+  }, [done]);
 
   const onConnect = useCallback(
     async (c: Connection) => {
@@ -1007,7 +1097,13 @@ function Diagram() {
       const before = new Set(
         all.find((x) => x.name === r.table)?.foreignKeys.map((f) => `${f.id}\u0000${f.text}`),
       );
-      const res = await sendOps([{ op: 'fk.add', table: r.table, fk: r.fk }]);
+      const fk = `${r.table} (${r.fk.columns.join(', ')}) → ${r.fk.refTable} (${r.fk.refColumns.join(', ')})`;
+      const res = await history.inTurn(async () => {
+        const answer = await sendOps([{ op: 'fk.add', table: r.table, fk: r.fk }]);
+        if (answer.ok && answer.state.edit !== undefined)
+          done({ kind: 'edit', id: answer.state.edit }, t('fk.created', { fk }));
+        return answer;
+      });
       if (!res.ok) {
         setToast({ text: errorText(res.error), tone: 'error' });
         return;
@@ -1019,25 +1115,8 @@ function Diagram() {
       setSelected(r.table);
       setChosen(null);
       setFocusFk(made ? { table: r.table, fkId: made.id } : null);
-      setToast({
-        text: t('fk.created', {
-          fk: `${r.table} (${r.fk.columns.join(', ')}) → ${r.fk.refTable} (${r.fk.refColumns.join(', ')})`,
-        }),
-        tone: 'info',
-        action: made
-          ? {
-              label: t('common.undo'),
-              run: () => {
-                setFocusFk(null);
-                latest.current.run([
-                  { op: 'fk.delete', table: r.table, target: { id: made.id, text: made.text } },
-                ]);
-              },
-            }
-          : undefined,
-      });
     },
-    [setState],
+    [setState, done, history],
   );
 
   const select = useCallback((name: string | null, column: string | null = null) => {
@@ -1065,10 +1144,20 @@ function Diagram() {
     setChosen(null);
     setFocusFk({ table: edge.data.table, fkId: edge.data.fk.id });
   }, []);
-  const onNodeDragStop: OnNodeDrag<AnyNode> = useCallback((_e, _node, moved) => {
-    const boxes = moved.filter((n) => n.type === 'table');
-    if (boxes.length) saveLayout(Object.fromEntries(boxes.map((n) => [n.id, n.position])));
-  }, []);
+  const dragged = useRef<Places>({});
+  const onDragStart = (moving: AnyNode[]) => {
+    dragged.current = placesOf(moving.filter((n) => n.type === 'table').map((n) => n.id));
+  };
+  const onDragStop = (moved: AnyNode[]) => {
+    const places = dragged.current;
+    const boxes = moved.filter((n) => {
+      const from = places[n.id];
+      return from && (from.x !== n.position.x || from.y !== n.position.y);
+    });
+    if (boxes.length === 0) return;
+    done({ kind: 'layout', places });
+    saveLayout(Object.fromEntries(boxes.map((n) => [n.id, n.position])));
+  };
 
   const goTo = (...names: string[]) =>
     flow.fitView({
@@ -1102,13 +1191,10 @@ function Diagram() {
   };
 
   const relayout = async () => {
-    const ok = await confirmDialog({
-      title: t('toolbar.relayout'),
-      content: t('toolbar.relayoutConfirm'),
-      confirmButtonContent: t('toolbar.relayout'),
-    });
-    if (!ok) return;
+    const places = placesOf(tables.map((x) => x.name));
+    const step: Step = { kind: 'layout', places, routes: routes ?? {} };
     await layoutNow();
+    done(step, t('undo.relaid'));
     setTimeout(showAll, 60);
   };
 
@@ -1127,14 +1213,7 @@ function Diagram() {
     }, 60);
   };
 
-  const deleteTable = async (name: string) => {
-    const ok = await confirmDialog({
-      title: t('table.delete'),
-      content: t('table.deleteConfirm', { table: name }),
-      confirmButtonContent: t('common.delete'),
-      confirmButtonType: 'danger',
-    });
-    if (!ok) return;
+  const deleteTable = (name: string) => {
     const op: Op = { op: 'table.delete', table: name };
     run([op], [{ ...op, cascade: true }]);
   };
@@ -1341,7 +1420,10 @@ function Diagram() {
                   else setGroup(framed.map((n) => n.id));
                 });
               }}
-              onNodeDragStop={onNodeDragStop}
+              onNodeDragStart={(_e, _n, moving) => onDragStart(moving)}
+              onNodeDragStop={(_e, _n, moved) => onDragStop(moved)}
+              onSelectionDragStart={(_e, moving) => onDragStart(moving)}
+              onSelectionDragStop={(_e, moved) => onDragStop(moved)}
               onNodeMouseEnter={(_e, n) =>
                 n.type === 'table' && !commenting && setHover({ kind: 'table', name: n.id })
               }
@@ -1501,14 +1583,6 @@ function Diagram() {
           width={menu ? widthOf(menu.table) : null}
           onClose={() => setMenu(null)}
           run={run}
-          confirm={(title, content) =>
-            confirmDialog({
-              title,
-              content,
-              confirmButtonContent: t('common.delete'),
-              confirmButtonType: 'danger',
-            })
-          }
           edit={actions.edit}
           addColumn={actions.openColumnDraft}
           details={(table, column) => {

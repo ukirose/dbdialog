@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSyn
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { diffLines } from '../src/core/linediff';
+import { diffLines, mergeLines } from '../src/core/linediff';
 import { commentsCommand } from '../src/server/comments';
 import { hookContext } from '../src/server/hook';
 import { createApp, listen } from '../src/server/http';
@@ -31,6 +31,19 @@ describe('diffLines', () => {
       { sign: '+', line: 5, text: 'x' },
     ]);
     expect(diffLines('a', 'a')).toEqual([]);
+  });
+});
+
+describe('mergeLines', () => {
+  const base = 'a\nb\nc\nd\ne';
+  it('keeps the changes of both sides, or says that they meet', () => {
+    expect(mergeLines(base, 'a\nB\nc\nd\ne', 'a\nb\nc\nd\nx\ne')).toBe('a\nB\nc\nd\nx\ne');
+    expect(mergeLines(base, 'c\nd\ne', 'a\nb\nc\nd')).toBe('c\nd');
+    expect(mergeLines(base, 'a\nx\nb\nc\nd\ne', 'a\nB\nc\nd\ne')).toBe('a\nx\nB\nc\nd\ne');
+    expect(mergeLines(base, base, 'z')).toBe('z');
+    expect(mergeLines(base, 'a\nB\nc\nd\ne', 'a\nB\nc\nd\ne')).toBe('a\nB\nc\nd\ne');
+    expect(mergeLines(base, 'a\nB\nc\nd\ne', 'a\nX\nc\nd\ne')).toBeNull();
+    expect(mergeLines(base, 'a\nx\nb\nc\nd\ne', 'a\ny\nb\nc\nd\ne')).toBeNull();
   });
 });
 
@@ -110,6 +123,42 @@ describe('comments and suggested edits', () => {
     expect(await hook('a')).toBe('');
     await post('/reply', { id: 1, text: 'Then make it an ENUM' });
     expect(await hook('a')).toContain('User: Then make it an ENUM');
+  });
+
+  it('takes back an edit and does it again, with its comment and its suggestion', async () => {
+    await post('', { spot: status, text: 'x' });
+    await post('', { ops: [rename] });
+    const applied = (await post('/apply', { id: 2 })).body as State;
+    expect(threads()[1]?.closed).toBe('applied');
+    const back = file.takeBack(applied.edit ?? 0);
+    expect(readFileSync(path, 'utf8')).toBe(original);
+    expect(threads()[0]?.spot).toEqual(status);
+    expect(threads()[1]?.closed).toBeNull();
+    file.takeBack(back.edit ?? 0);
+    expect(readFileSync(path, 'utf8')).toMatch(/^ +stage /m);
+    expect(threads()[0]?.spot.things).toMatchObject([{ column: 'stage' }]);
+    expect(threads()[1]?.closed).toBe('applied');
+    expect(() => file.takeBack(back.edit ?? 0)).toThrow('no longer');
+  });
+
+  it('takes back only its own part of the file, or nothing', () => {
+    const edit = () => file.apply([rename] as Parameters<SchemaFile['apply']>[0]).edit ?? 0;
+    const first = edit();
+    const agent = (from: string, to: string) => {
+      writeFileSync(path, readFileSync(path, 'utf8').replace(from, to));
+      file.reload();
+    };
+    agent('code       VARCHAR(20)', 'code       VARCHAR(40)');
+    file.takeBack(first);
+    expect(readFileSync(path, 'utf8')).toBe(
+      original.replace('code       VARCHAR(20)', 'code       VARCHAR(40)'),
+    );
+    const second = edit();
+    agent('stage              VARCHAR(6)', 'stage              VARCHAR(9)');
+    const now = readFileSync(path, 'utf8');
+    expect(now).toContain('VARCHAR(9)');
+    expect(() => file.takeBack(second)).toThrow('same lines');
+    expect(readFileSync(path, 'utf8')).toBe(now);
   });
 
   it('is one chat in the sidebar, each message about what is chosen', async () => {

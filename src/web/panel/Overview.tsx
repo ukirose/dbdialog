@@ -173,6 +173,7 @@ export function Help({ notation }: { notation: Notation }) {
       <h3 className="section-title">{t('overview.howto')}</h3>
       <ul className="help">
         <li>{t('help.edit')}</li>
+        <li>{t('help.undo')}</li>
         <li>{t('help.menu')}</li>
         <li>{t('help.line')}</li>
         <li>{t('help.details')}</li>

@@ -45,3 +45,54 @@ export function diffLines(before: string, after: string): DiffLine[] {
   }
   return out;
 }
+
+/** Lines `at`, `at + 1`, … (`del` of them, 0-based) give way to `add`. */
+interface Hunk {
+  at: number;
+  del: number;
+  add: string[];
+}
+
+function hunks(before: string, after: string): Hunk[] {
+  const out: Hunk[] = [];
+  let [deleted, added] = [0, 0];
+  for (const d of diffLines(before, after)) {
+    const at = d.sign === '-' ? d.line - 1 : d.line - 1 - added + deleted;
+    let last = out.at(-1);
+    if (!last || at > last.at + last.del) {
+      last = { at, del: 0, add: [] };
+      out.push(last);
+    }
+    if (d.sign === '-') {
+      last.del++;
+      deleted++;
+    } else {
+      last.add.push(d.text);
+      added++;
+    }
+  }
+  return out;
+}
+
+/**
+ * `base` with the changes of both `ours` and `theirs`; null when they change the
+ * same lines, or add at the same place, in different ways.
+ */
+export function mergeLines(base: string, ours: string, theirs: string): string | null {
+  const [a, b] = [hunks(base, ours), hunks(base, theirs)];
+  const all = [...a];
+  for (const y of b) {
+    let same = false;
+    for (const x of a) {
+      if (JSON.stringify(x) === JSON.stringify(y)) same = true;
+      else if (x.at === y.at && x.del > 0 === y.del > 0) return null;
+      else if (x.at < y.at + y.del && y.at < x.at + x.del) return null;
+    }
+    if (!same) all.push(y);
+  }
+  const lines = base.split('\n');
+  // From the end, so that line numbers still hold; what is added goes before what gives way.
+  for (const h of all.sort((x, y) => y.at - x.at || y.del - x.del))
+    lines.splice(h.at, h.del, ...h.add);
+  return lines.join('\n');
+}
