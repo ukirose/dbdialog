@@ -212,6 +212,8 @@ npm run verify:mysql                # runs the fixtures in MySQL 8.0 (needs Dock
 npm run build
 ```
 
+With Claude Code, the first three run by themselves: when Claude is about to stop and the code has changed, a Stop hook (`.claude/hooks/check.mjs`, about 5 seconds) runs lint, types and unit tests, and has it go on when one fails. The `verify` skill (`.claude/skills/verify/`) tells it how to use the app in a browser and what to look for.
+
 ### Testing
 
 - `test/ops.test.ts` checks that edits change nothing but their target: whole-file comparisons for common edits, a dozen edit/undo pairs that must restore the original byte for byte, and a session of edits after which every untouched `CREATE TABLE` is identical.
