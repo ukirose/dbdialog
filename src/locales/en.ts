@@ -206,7 +206,7 @@ export const en = {
   'fk.exists': 'That foreign key is already there.',
   'fk.one': 'Foreign key',
   'fk.draw': 'Draw a line to make a foreign key',
-  'fk.drawing': 'To the column it references',
+  'fk.drawing': 'Foreign key: drop it on the other column',
   'fk.editPairs': 'Change the column pairs',
   'newTable.namePlaceholder': 'table_name',
   'newTable.hint': '⌘Enter creates it',
