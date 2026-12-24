@@ -198,8 +198,8 @@ test('a new table is written on the diagram with several columns, as one CREATE 
   const before = read();
   await page.getByRole('button', { name: 'Add table' }).click();
   const box = page.locator('.tnode.is-new');
-  await expect(box).toBeVisible();
-  await box.getByRole('textbox', { name: 'Table name' }).fill('notes');
+  await expect(box.getByRole('textbox', { name: 'Table name' })).toBeFocused();
+  await page.keyboard.type('notes');
   const row = (i: number) => box.locator(`[data-row="${i}"]`);
   await row(1).getByRole('textbox', { name: 'Name' }).fill('body');
   await row(1).getByRole('combobox', { name: 'Type' }).fill('TEXT');
@@ -859,21 +859,215 @@ test('boxes move on a grid, and rows brought to one height are joined by a strai
   expect(await path.evaluate((el) => (el as SVGPathElement).getBBox().height)).toBeLessThan(1);
 });
 
-test('scrolling moves the diagram, also while commenting; with Ctrl it zooms', async ({ page }) => {
+test('the wheel zooms where the pointer is; with a touchpad, two fingers move the diagram', async ({
+  page,
+}) => {
   const view = () =>
     page.locator('.react-flow__viewport').evaluate((el) => {
       const m = new DOMMatrix(getComputedStyle(el).transform);
       return { y: Math.round(m.f), zoom: m.a };
     });
-  await page.mouse.move(800, 500);
+  const row = node(page, 'loans').locator('.trow[data-column="fee"]');
+  const [x, y] = await middle(row);
+  await page.mouse.move(x, y);
+  const { zoom } = await view();
+  await page.mouse.wheel(0, 100); // As a wheel turned by a step.
+  await expect.poll(async () => (await view()).zoom / zoom).toBeCloseTo(2 ** -0.25, 3);
+  const [x2, y2] = await middle(row);
+  expect(Math.hypot(x2 - x, y2 - y)).toBeLessThan(2);
+  await expect(page.getByRole('status')).toHaveCount(0);
+
+  // Scrolling as a touchpad does it zooms too, and says once how to change that.
+  const swipe = (deltaY: number) =>
+    row.evaluate(
+      (el, d) =>
+        el.dispatchEvent(
+          new WheelEvent('wheel', {
+            deltaY: d,
+            wheelDeltaY: -3 * d,
+            clientX: 500,
+            clientY: 400,
+            bubbles: true,
+            cancelable: true,
+          } as WheelEventInit),
+        ),
+      deltaY,
+    );
   const before = await view();
+  await swipe(-20);
+  expect((await view()).zoom).toBeGreaterThan(before.zoom);
+  await page.getByRole('status').getByRole('button', { name: 'Use touchpad gestures' }).click();
+  const now = await view();
+  await swipe(30);
+  await expect.poll(view).toEqual({ y: now.y - 30, zoom: now.zoom });
+  await page.mouse.move(x, y);
+  await page.keyboard.press('c'); // Also while commenting.
+  await page.mouse.wheel(0, 40);
+  await expect.poll(view).toEqual({ y: now.y - 70, zoom: now.zoom });
   await page.keyboard.press('c');
-  await page.mouse.wheel(0, 100);
-  await expect.poll(view).toEqual({ y: before.y - 100, zoom: before.zoom });
   await page.keyboard.down('Control');
   await page.mouse.wheel(0, -100);
   await page.keyboard.up('Control');
-  await expect.poll(async () => (await view()).zoom).toBeGreaterThan(before.zoom);
+  await expect.poll(async () => (await view()).zoom).toBeGreaterThan(now.zoom);
+
+  // It is remembered, and "?" has it.
+  await page.reload();
+  await page.locator('.app[data-fitted="true"]').waitFor();
+  await page.keyboard.press('?');
+  const mouse = page.getByRole('button', { name: 'Mouse', exact: true });
+  await expect(mouse).not.toHaveAttribute('aria-current', 'true');
+  await mouse.click();
+  await expect(page.getByText('Drag an empty place')).toBeVisible();
+});
+
+test('the diagram can be worked with from the keyboard alone', async ({ page }) => {
+  const zoom = () =>
+    page
+      .locator('.react-flow__viewport')
+      .evaluate((el) => new DOMMatrix(getComputedStyle(el).transform).a);
+  const before = read();
+  const chosen = page.locator('.trow.is-chosen');
+  const press = (key: string) => page.keyboard.press(key);
+  const start = await zoom();
+  await press('Control+=');
+  await expect.poll(zoom).toBeGreaterThan(start);
+  await press('Control+0');
+  await expect.poll(zoom).toBe(1);
+  await press('Shift+1');
+  await expect.poll(zoom).toBeCloseTo(start, 2);
+
+  // From the search into the rows, and to the box beside.
+  await press('Control+k');
+  await page.keyboard.type('number');
+  await press('Enter');
+  await expect(chosen).toHaveAttribute('data-column', 'number');
+  await press('ArrowDown');
+  await expect(chosen).toHaveAttribute('data-column', 'member_id');
+  await press('Enter');
+  await page.locator('.cell-input').fill('reader_id');
+  await press('Enter');
+  await expect.poll(read).toContain('reader_id          BIGINT UNSIGNED NOT NULL,');
+  await expect(chosen).toHaveAttribute('data-column', 'reader_id');
+  await press('Control+z');
+  await expect.poll(read).toBe(before);
+
+  // A column is deleted, and the row beside it is chosen, not the table.
+  await press('Control+k');
+  await page.keyboard.type('name');
+  await press('Enter');
+  await expect(chosen).toHaveAttribute('data-column', 'name');
+  const table = await page
+    .locator('.react-flow__node:has(.trow.is-chosen)')
+    .getAttribute('data-id');
+  await press('Delete');
+  await expect(node(page, table ?? '').locator('[data-column="name"]')).toHaveCount(0);
+  await expect(chosen).toHaveCount(1);
+  expect(read()).not.toBe(before);
+  await press('Control+z');
+  await expect.poll(read).toBe(before);
+
+  // Moved by the arrows: saved, and taken back as one step.
+  await press('Escape');
+  await expect(chosen).toHaveCount(0);
+  await press('Control+k');
+  await page.keyboard.type('members');
+  await press('Enter');
+  const box = node(page, 'members');
+  await expect(box.locator('.tnode')).toHaveClass(/is-selected/);
+  const at = () => box.evaluate((el) => new DOMMatrix((el as HTMLElement).style.transform).e);
+  const from = await at();
+  await press('Shift+ArrowRight');
+  await press('Shift+ArrowRight');
+  await expect.poll(at).toBe(from + 16);
+  await expect
+    .poll(() => (savedLayout().tables?.members as { x?: number } | undefined)?.x)
+    .toBe(from + 16);
+  await press('Control+z');
+  await expect.poll(at).toBe(from);
+  await press('ArrowRight');
+  await expect(box.locator('.tnode')).not.toHaveClass(/is-selected/);
+  await expect(page.locator('.tnode.is-selected')).toHaveCount(1);
+
+  // A new table, and a field keeps its own keys.
+  await press('Escape');
+  await press('t');
+  const name = page.locator('.react-flow__node-newTable input').first();
+  await expect(name).toBeFocused();
+  await page.keyboard.type('t-shirt?');
+  await expect(name).toHaveValue('t-shirt?');
+});
+
+test('Delete and the arrows act on a line or on framed tables, and not in the view mode', async ({
+  page,
+}) => {
+  const before = read();
+  const press = (key: string) => page.keyboard.press(key);
+  const line =
+    '  FOREIGN KEY (tenant_id, loan_id) REFERENCES loans (tenant_id, ID) ON DELETE CASCADE';
+  const [x, y] = await middle(page.locator('[data-testid^="rf__edge-loan_files"] path').first());
+  await page.mouse.click(x, y);
+  await press('Delete');
+  await expect.poll(read).not.toContain(line);
+  await press('Control+z');
+  await expect.poll(read).toBe(before);
+
+  // From a select box and a checkbox of the sidebar too, which type nothing.
+  const auto = page.locator('#dbdialog-panel').getByRole('checkbox', { name: 'AUTO_INCREMENT' });
+  await node(page, 'loans').locator('.trow[data-column="ID"]').click();
+  await auto.click();
+  await expect.poll(read).not.toBe(before);
+  await press('Control+z');
+  await expect.poll(read).toBe(before);
+
+  await press('Escape');
+  const frame = async (names: string[]) => {
+    const all = await Promise.all(names.map((name) => node(page, name).boundingBox()));
+    const edge = (f: (b: { x: number; y: number; width: number; height: number }) => number) =>
+      all.map((b) => (b ? f(b) : 0));
+    await page.keyboard.down('Shift');
+    await page.mouse.move(Math.min(...edge((b) => b.x)) - 8, Math.min(...edge((b) => b.y)) - 8);
+    await page.mouse.down();
+    await page.mouse.move(
+      Math.max(...edge((b) => b.x + b.width)) + 8,
+      Math.max(...edge((b) => b.y + b.height)) + 8,
+      { steps: 5 },
+    );
+    await page.mouse.up();
+    await page.keyboard.up('Shift');
+  };
+  await frame(['tenants', 'member_codes']);
+  await expect(page.locator('.canvas')).toHaveClass(/has-group/);
+  const at = () =>
+    node(page, 'member_codes').evaluate(
+      (el) => new DOMMatrix((el as HTMLElement).style.transform).f,
+    );
+  const from = await at();
+  await press('Shift+ArrowDown');
+  await expect.poll(at).toBe(from + 8);
+  await press('Control+z');
+  await expect.poll(at).toBe(from);
+
+  // While something else goes on, no box moves behind its back: that would not be saved.
+  await press('Escape');
+  await node(page, 'member_codes').locator('.thead').click();
+  await page.getByRole('button', { name: 'Index', exact: true }).click();
+  await node(page, 'member_codes').focus();
+  await press('ArrowDown');
+  await page.waitForTimeout(200);
+  expect(await at()).toBe(from);
+  await press('Escape');
+
+  await press('Escape');
+  await setMode(page, 'Edit', 'View');
+  await node(page, 'loans').locator('.trow[data-column="status"]').click();
+  await press('Delete');
+  await press('Enter');
+  await page.waitForTimeout(300);
+  await expect(page.locator('.cell-input')).toHaveCount(0);
+  expect(read()).toBe(before);
+  await press('ArrowUp');
+  await expect(page.locator('.trow.is-chosen')).toHaveAttribute('data-column', 'fee');
+  await setMode(page, 'View', 'Edit');
 });
 
 test('Ctrl+Z takes back edits, deletions and moves, and Shift does them again', async ({

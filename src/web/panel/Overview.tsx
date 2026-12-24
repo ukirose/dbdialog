@@ -3,6 +3,8 @@
 // legend and how-to moved to the "?" in the top bar.
 
 import { AlertIcon, CheckCircleIcon } from '@primer/octicons-react';
+import { SegmentedControl } from '@primer/react';
+import { KeybindingHint } from '@primer/react/experimental';
 import type { ReactNode } from 'react';
 import type { Notation, ViewDiagnostic, ViewSchema } from '../../core/view';
 import { type EndKind, markerId } from '../diagram/Markers';
@@ -17,6 +19,7 @@ import {
   OptionalNote,
   UqMark,
 } from '../diagram/marks';
+import type { Pointing } from '../diagram/wheel';
 import { t } from '../i18n';
 import { PanelHeader } from './controls';
 import { Diagnostics } from './TablePanel';
@@ -117,8 +120,66 @@ function ArrowSample() {
   );
 }
 
-/** What the marks and lines on the diagram mean, and how to edit. Opened from "?". */
-export function Help({ notation }: { notation: Notation }) {
+/** What the mouse, or the touchpad, and the keys do. */
+function Controls(props: { pointing: Pointing; onPointing: (pointing: Pointing) => void }) {
+  const touch = props.pointing === 'touchpad';
+  const keys = (...all: string[]) => all.map((k) => <KeybindingHint key={k} keys={k} />);
+  const arrows = keys('ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight');
+  const row = (what: string, ...how: ReactNode[]) => (
+    <>
+      <dt>{what}</dt>
+      <dd>{how}</dd>
+    </>
+  );
+  return (
+    <>
+      <div className="controls-head">
+        <h3 className="section-title">{t('controls.title')}</h3>
+        <SegmentedControl
+          aria-label={t('controls.title')}
+          size="small"
+          onChange={(i) => props.onPointing(i === 1 ? 'touchpad' : 'mouse')}
+        >
+          <SegmentedControl.Button selected={!touch}>{t('pointing.mouse')}</SegmentedControl.Button>
+          <SegmentedControl.Button selected={touch}>
+            {t('pointing.touchpad')}
+          </SegmentedControl.Button>
+        </SegmentedControl>
+      </div>
+      <dl className="controls">
+        {row(t('controls.move'), t(touch ? 'controls.moveTouch' : 'controls.moveMouse'))}
+        {row(
+          t('controls.zoom'),
+          t(touch ? 'controls.zoomTouch' : 'controls.zoomMouse'),
+          ...keys('Mod+Plus', 'Mod+-'),
+        )}
+        {row(t('toolbar.fit'), ...keys('Shift+1'))}
+        {row(t('controls.choose'), t('controls.click'), ...arrows)}
+        {row(t('controls.edit'), t('controls.doubleClick'), ...keys('Enter'))}
+        {row(t('controls.fk'), t('controls.fkHow'))}
+        {row(t('table.addColumn'), ...keys('Shift+Enter'))}
+        {row(t('toolbar.addTable'), ...keys('t'))}
+        {row(t('common.delete'), ...keys('Delete'))}
+        {row(t('common.undo'), ...keys('Mod+z'))}
+        {row(t('controls.frame'), ...keys('Shift'), t('controls.drag'))}
+        {row(t('controls.menu'), t('controls.menuHow'))}
+        {row(t('talk.mode'), ...keys('c'))}
+        {row(t('controls.search'), ...keys('Mod+k'))}
+      </dl>
+    </>
+  );
+}
+
+/** How to work with the diagram, and what its marks and lines mean. Opened from "?". */
+export function Help({
+  notation,
+  pointing,
+  onPointing,
+}: {
+  notation: Notation;
+  pointing: Pointing;
+  onPointing: (pointing: Pointing) => void;
+}) {
   const idef = notation === 'idef1x';
   const entry = (sample: ReactNode, text: string) => (
     <>
@@ -128,6 +189,7 @@ export function Help({ notation }: { notation: Notation }) {
   );
   return (
     <div className="help-body">
+      <Controls pointing={pointing} onPointing={onPointing} />
       <h3 className="section-title">
         {t('legend.title')} · {idef ? 'IDEF1X' : 'IE'}
       </h3>
@@ -170,16 +232,6 @@ export function Help({ notation }: { notation: Notation }) {
       </dl>
       <p className="hint legend-note">{t('legend.ddlOnly')}</p>
       <p className="hint legend-note">{t(idef ? 'legend.sourceIdef1x' : 'legend.sourceIe')}</p>
-      <h3 className="section-title">{t('overview.howto')}</h3>
-      <ul className="help">
-        <li>{t('help.edit')}</li>
-        <li>{t('help.undo')}</li>
-        <li>{t('help.menu')}</li>
-        <li>{t('help.line')}</li>
-        <li>{t('help.details')}</li>
-        <li>{t('help.talk')}</li>
-        <li>{t('help.file')}</li>
-      </ul>
     </div>
   );
 }

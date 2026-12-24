@@ -194,6 +194,11 @@ body {
   min-height: 0;
 }
 
+/* It takes the focus after a search; what is chosen shows where the keys act. */
+.canvas:focus {
+  outline: none;
+}
+
 .canvas {
   position: relative;
   flex: 1;
@@ -1387,15 +1392,35 @@ body {
   font-size: 12px;
 }
 
-.help {
+.controls-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+
+.controls-head .section-title {
   margin: 0;
-  padding-left: 20px;
-  color: var(--fgColor-muted);
+}
+
+.controls {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 8px 20px;
+  margin: 0 0 20px;
   font-size: 13px;
 }
 
-.help li + li {
-  margin-top: 4px;
+.controls dt {
+  color: var(--fgColor-muted);
+}
+
+.controls dd {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  align-items: center;
+  margin: 0;
 }
 
 .sql {

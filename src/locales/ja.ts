@@ -28,6 +28,31 @@ export const ja: Record<MessageKey, Message> = {
   'mark.uq': 'UNIQUE：同じ値の行は作れない',
   'mark.null': 'NULL を許す',
   'mark.gen': (p) => `生成列（${p.storage}）：${p.expr}`,
+  'pointing.mouse': 'マウス',
+  'pointing.touchpad': 'タッチパッド',
+  'pointing.zooms': 'スクロールで拡大・縮小します。',
+  'pointing.use': 'タッチパッドの操作にする',
+  'controls.title': '操作',
+  'controls.move': '図を動かす',
+  'controls.moveMouse': '何もない所をドラッグ',
+  'controls.moveTouch': '2本指でスクロール',
+  'controls.zoom': '拡大・縮小',
+  'controls.zoomMouse': 'ホイール',
+  'controls.zoomTouch': '2本指でつまむ',
+  'controls.choose': '選ぶ',
+  'controls.click': 'クリック',
+  'controls.edit': '書き換える',
+  'controls.doubleClick': 'ダブルクリック',
+  'controls.fk': '外部キーを作る',
+  'controls.fkHow': '列の横の点から線を引く（Alt でその1列だけ）',
+  'controls.frame': 'まとめて選ぶ',
+  'controls.drag': 'ドラッグ',
+  'controls.menu': 'メニュー',
+  'controls.menuHow': '「…」、行の右クリック',
+  'controls.search': '検索',
+  'controls.box':
+    'Enter で選び、もう一度 Enter で名前を書き換えます。矢印キーで、行と表を移ります。',
+  'controls.line': 'Enter で選び、Delete で外部キーを削除します。',
   'legend.title': '図の読み方',
   'legend.keyLine': '線より上：主キーの列（キーの順）。線より下：それ以外の列（UNIQUE の列も下）',
   'legend.dependent':
@@ -56,7 +81,6 @@ export const ja: Record<MessageKey, Message> = {
   'box.noKey': '主キーなし',
   'box.noKeyTip': 'PRIMARY KEY が宣言されていません',
   'mark.ak': '代替キー（UNIQUE キー）。同じ番号の列で1つのキー',
-  'overview.howto': '編集のしかた',
   'empty.title': '表はまだありません',
   'fk.removePair': 'この組を外す',
   'common.close': '閉じる',
@@ -112,14 +136,6 @@ export const ja: Record<MessageKey, Message> = {
   'legend.index': '索引。複数列のキーは、列の下の段に並ぶ',
   'legend.check': 'CHECK 制約に出てくる列（指すと式が読める）',
   'legend.arrow': '線の途中の矢印：参照する表から、参照される表へ',
-  'help.edit':
-    '表の名前・説明、列の名前・型・説明は、ダブルクリックでその場で書き換えられます。Enter で確定、Esc で取り消し、Tab で隣のマスへ。',
-  'help.menu':
-    '行の「…」（右クリックでも）で、NULL・主キー・UNIQUE・AUTO_INCREMENT の切り替えと、列の挿入・削除。箱を選ぶと「列を追加」と「＋ UNIQUE／＋ 索引」が出ます。',
-  'help.line':
-    '列の横の点から、参照する先の列へ線を引くと、外部キーがすぐ書き込まれます。複数列のキーは、同じ名前の列があれば自動で組みます（Alt を押しながらだと1列だけ）。',
-  'help.details':
-    '表・行・線を押すと、箱に出ていないもの（DEFAULT、制約の名前、ON DELETE、CHECK の式、SQL）が右に出ます。',
   // コメント・提案・モード
   'mode.label': 'モード',
   'mode.edit': '編集',
@@ -170,9 +186,6 @@ export const ja: Record<MessageKey, Message> = {
   'talk.closedCount': (p) => `終わったもの ${p.n}`,
   'talk.clear': '終わったものを消す',
   'talk.said': (p) => `エージェント（${p.spot}）：${p.text}`,
-  'help.talk':
-    '「コメント」（または C キー）を押してから、物をクリックするか、範囲をドラッグで囲むと、エージェントにコメントできます。SQL は文字をなぞります（⌘Enter で送信）。届けるには「dbdialog hook」を設定します（README 参照）。右上のモードで、編集を提案にしたり、編集できなくしたりできます。',
-  'help.file': 'schema.sql を直接書き換えても、すぐに図に映ります。',
   'details.column': (p) => `列 ${p.column}`,
   'details.columns': '列の細部',
   'details.columnsNone':
@@ -197,8 +210,6 @@ export const ja: Record<MessageKey, Message> = {
   'undo.deleted': '削除しました',
   'undo.relaid': '並べ直しました',
   'undo.blocked': '同じ所がその後に変わったので、元に戻せません。',
-  'help.undo':
-    '⌘Z（Windows は Ctrl+Z）で、自分の操作を元に戻せます。エージェントの編集は残ります。',
   'overview.title': '警告',
   'overview.noProblems': '警告はありません。',
   'overview.other': '図に出していないもの',
