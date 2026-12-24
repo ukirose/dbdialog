@@ -175,7 +175,6 @@ export const NewTableNode = memo(function NewTableNode({ id }: NodeProps<NewTabl
         </button>
       </div>
       <div className="tnew-actions">
-        <span className="hint">{t('newTable.hint')}</span>
         <button type="button" className="text-button nodrag" onClick={act.cancelNewTable}>
           {t('common.cancel')}
         </button>
@@ -183,6 +182,7 @@ export const NewTableNode = memo(function NewTableNode({ id }: NodeProps<NewTabl
           type="button"
           className="text-button nodrag is-primary"
           disabled={!ready}
+          data-tip={t('newTable.hint')}
           onClick={create}
         >
           {t('newTable.create')}

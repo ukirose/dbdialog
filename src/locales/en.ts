@@ -217,11 +217,8 @@ export const en = {
   'talk.said': (p) => `Agent, on ${p.spot}: ${p.text}`,
   'details.column': (p) => `Column ${p.column}`,
   'details.columns': 'Column details',
-  'details.columnsNone':
-    'No DEFAULT, AUTO_INCREMENT or generated column in this table. Click a row to set them for that column.',
   'details.flow': 'Where the value comes from',
-  'details.flowCount': (p) =>
-    `${p.columns} columns in ${p.tables} tables carry the same value; the diagram lights them up.`,
+  'details.flowCount': (p) => `${p.columns} columns in ${p.tables} tables`,
   'details.usedBy': 'Used by',
   'details.copy': 'Copy the SQL',
   'details.copied': 'Copied',
@@ -248,7 +245,7 @@ export const en = {
   'table.foreignKeys': 'Foreign keys',
   'table.addCheck': 'Add CHECK',
   'table.problems': 'Warnings for this table',
-  'table.sql': 'SQL (this part of the file)',
+  'table.sql': 'SQL',
   'table.line': (p) => `line ${p.line}`,
   'column.name': 'Name',
   'column.type': 'Type',

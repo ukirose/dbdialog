@@ -653,11 +653,9 @@ export function TablePanel(props: {
         />
       )}
 
-      <section className="section">
-        <h3 className="section-title">{t('details.columns')}</h3>
-        {withDetails.length === 0 ? (
-          <p className="hint">{t('details.columnsNone')}</p>
-        ) : (
+      {withDetails.length > 0 && (
+        <section className="section">
+          <h3 className="section-title">{t('details.columns')}</h3>
           <ul className="detail-list">
             {withDetails.map((c) => (
               <li key={c.name}>
@@ -673,8 +671,8 @@ export function TablePanel(props: {
               </li>
             ))}
           </ul>
-        )}
-      </section>
+        </section>
+      )}
 
       <section className="section">
         <h3 className="section-title">{t('table.primaryKey')}</h3>

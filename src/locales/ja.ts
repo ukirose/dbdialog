@@ -213,11 +213,8 @@ export const ja: Record<MessageKey, Message> = {
   'talk.said': (p) => `エージェント（${p.spot}）：${p.text}`,
   'details.column': (p) => `列 ${p.column}`,
   'details.columns': '列の細部',
-  'details.columnsNone':
-    'この表には DEFAULT・AUTO_INCREMENT・生成列がありません。行を押すと、その列に設定できます。',
   'details.flow': '値の流れ',
-  'details.flowCount': (p) =>
-    `同じ値を運ぶ列が ${p.tables} 個の表に ${p.columns} 個あり、図で強調しています。`,
+  'details.flowCount': (p) => `${p.tables} 個の表の ${p.columns} 列`,
   'details.usedBy': 'この列を使う制約',
   'details.copy': 'SQL をコピー',
   'details.copied': 'コピーしました',
@@ -244,7 +241,7 @@ export const ja: Record<MessageKey, Message> = {
   'table.foreignKeys': '外部キー',
   'table.addCheck': 'CHECK を追加',
   'table.problems': 'この表の警告',
-  'table.sql': 'SQL（このファイルの該当部分）',
+  'table.sql': 'SQL',
   'table.line': (p) => `${p.line} 行目`,
   'column.name': '名前',
   'column.type': '型',

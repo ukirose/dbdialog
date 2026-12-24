@@ -729,11 +729,6 @@ body {
   border-top: var(--borderWidth-thin) solid var(--borderColor-default);
 }
 
-.tnew-actions .hint {
-  margin-right: auto;
-  padding-left: 4px;
-}
-
 .tnode.is-new {
   border-style: dashed;
 }
