@@ -19,7 +19,6 @@ import {
   type Connection,
   ConnectionMode,
   type EdgeMouseHandler,
-  MiniMap,
   type NodeMouseHandler,
   type OnNodeDrag,
   ReactFlow,
@@ -68,6 +67,7 @@ import { elkLayout, type Measured } from './diagram/elkLayout';
 import { autoLayout, nodeSize, placeNew, rowCenter } from './diagram/geometry';
 import { Markers } from './diagram/Markers';
 import { NewTableNode, type NewTableNodeType } from './diagram/NewTableNode';
+import { OverviewMap } from './diagram/OverviewMap';
 import { TableNode, type TableNodeType } from './diagram/TableNode';
 import { inferForeignKey } from './fkInference';
 import { applyDefault, chooseLang, getLang, type Lang, t } from './i18n';
@@ -81,7 +81,11 @@ import { valueFlow } from './valueFlow';
 
 const nodeTypes = { table: TableNode, newTable: NewTableNode };
 const edgeTypes = { fk: FkEdge, selfLoop: SelfLoopEdge };
-const FIT = { padding: 0.15, duration: 300 };
+/** Room around the whole diagram: at the bottom, for the bar, which has more lines in a narrow window. */
+const around = (canvas: HTMLElement | null) => {
+  const bar = canvas?.querySelector('.canvas-toolbar')?.clientHeight ?? 0;
+  return { x: 0.15, top: 0.15, bottom: `${bar + 32}px` } as const;
+};
 /** The id of the box of a table being written; no table name can contain U+0000. */
 const NEW_TABLE = '\u0000new table';
 type AnyNode = TableNodeType | NewTableNodeType;
@@ -616,7 +620,7 @@ function Diagram() {
     fitted.current = true;
     const showAll = () =>
       setTimeout(() => {
-        flow.fitView({ padding: 0.15 });
+        flow.fitView({ padding: around(canvas.current) });
         setReady(true);
       }, 60);
     // Opened with no saved layout: lay it out properly once the boxes are measured.
@@ -961,6 +965,10 @@ function Diagram() {
   const goTo = (table: string) =>
     flow.fitView({ nodes: [{ id: table }], duration: 300, maxZoom: 1.2, padding: 0.6 });
 
+  const showAll = () => {
+    flow.fitView({ padding: around(canvas.current), duration: 300 });
+  };
+
   const relayout = async () => {
     const ok = await confirmDialog({
       title: t('toolbar.relayout'),
@@ -969,7 +977,7 @@ function Diagram() {
     });
     if (!ok) return;
     await layoutNow();
-    setTimeout(() => flow.fitView(FIT), 60);
+    setTimeout(showAll, 60);
   };
 
   const addTable = () => {
@@ -1069,75 +1077,78 @@ function Diagram() {
             {connection === 'open' ? t('toolbar.live') : t('toolbar.disconnected')}
           </span>
           <Search tables={tables} onPick={onPick} />
-          <span className="spacer" />
-          <Button
-            size="small"
-            variant="invisible"
-            className={`problems${errorCount > 0 ? ' has-errors' : problemCount > 0 ? ' has-warnings' : ''}`}
-            leadingVisual={problemCount > 0 ? AlertIcon : CheckCircleIcon}
-            onClick={() => select(null)}
-          >
-            {t('toolbar.problems', { n: problemCount })}
-          </Button>
-          {openCount > 0 && !viewing && (
+          <div className="appbar-actions">
             <Button
               size="small"
               variant="invisible"
-              leadingVisual={CommentDiscussionIcon}
-              onClick={() => {
-                select(null);
-                setSidebar(true);
-                setTimeout(() => document.querySelector('[data-section="talk"]')?.scrollIntoView());
-              }}
+              className={`problems${errorCount > 0 ? ' has-errors' : problemCount > 0 ? ' has-warnings' : ''}`}
+              leadingVisual={problemCount > 0 ? AlertIcon : CheckCircleIcon}
+              onClick={() => select(null)}
             >
-              {t('talk.count', { n: openCount })}
+              {t('toolbar.problems', { n: problemCount })}
             </Button>
-          )}
-          <AnchoredOverlay
-            open={helpOpen}
-            onOpen={() => setHelpOpen(true)}
-            onClose={() => setHelpOpen(false)}
-            width="large"
-            align="end"
-            renderAnchor={(p) => (
-              <IconButton
-                {...p}
-                icon={QuestionIcon}
-                aria-label={t('toolbar.help')}
+            {openCount > 0 && !viewing && (
+              <Button
                 size="small"
                 variant="invisible"
-              />
+                leadingVisual={CommentDiscussionIcon}
+                onClick={() => {
+                  select(null);
+                  setSidebar(true);
+                  setTimeout(() =>
+                    document.querySelector('[data-section="talk"]')?.scrollIntoView(),
+                  );
+                }}
+              >
+                {t('talk.count', { n: openCount })}
+              </Button>
             )}
-          >
-            <Help notation={notation} />
-          </AnchoredOverlay>
-          {!viewing && (
-            <Button size="small" leadingVisual={PlusIcon} onClick={addTable}>
-              {t('toolbar.addTable')}
-            </Button>
-          )}
-          <ModeMenu mode={mode} onChange={changeMode} />
-          <Select
-            size="small"
-            aria-label="language"
-            value={lang}
-            onChange={(e) => {
-              chooseLang(e.target.value as Lang);
-              setLangState(e.target.value as Lang);
-            }}
-          >
-            <Select.Option value="en">English</Select.Option>
-            <Select.Option value="ja">日本語</Select.Option>
-          </Select>
-          <IconButton
-            icon={sidebarOpen ? SidebarCollapseIcon : SidebarExpandIcon}
-            aria-label={t(sidebarOpen ? 'panel.close' : 'panel.open')}
-            aria-expanded={sidebarOpen}
-            aria-controls="dbdialog-panel"
-            size="small"
-            variant="invisible"
-            onClick={() => setSidebar(!sidebarOpen)}
-          />
+            <AnchoredOverlay
+              open={helpOpen}
+              onOpen={() => setHelpOpen(true)}
+              onClose={() => setHelpOpen(false)}
+              width="large"
+              align="end"
+              renderAnchor={(p) => (
+                <IconButton
+                  {...p}
+                  icon={QuestionIcon}
+                  aria-label={t('toolbar.help')}
+                  size="small"
+                  variant="invisible"
+                />
+              )}
+            >
+              <Help notation={notation} />
+            </AnchoredOverlay>
+            {!viewing && (
+              <Button size="small" leadingVisual={PlusIcon} onClick={addTable}>
+                {t('toolbar.addTable')}
+              </Button>
+            )}
+            <ModeMenu mode={mode} onChange={changeMode} />
+            <Select
+              size="small"
+              aria-label="language"
+              value={lang}
+              onChange={(e) => {
+                chooseLang(e.target.value as Lang);
+                setLangState(e.target.value as Lang);
+              }}
+            >
+              <Select.Option value="en">English</Select.Option>
+              <Select.Option value="ja">日本語</Select.Option>
+            </Select>
+            <IconButton
+              icon={sidebarOpen ? SidebarCollapseIcon : SidebarExpandIcon}
+              aria-label={t(sidebarOpen ? 'panel.close' : 'panel.open')}
+              aria-expanded={sidebarOpen}
+              aria-controls="dbdialog-panel"
+              size="small"
+              variant="invisible"
+              onClick={() => setSidebar(!sidebarOpen)}
+            />
+          </div>
         </header>
         {state.missing && (
           <Flash full variant="warning" className="banner">
@@ -1182,12 +1193,7 @@ function Diagram() {
               maxZoom={2}
             >
               <Background variant={BackgroundVariant.Dots} gap={20} size={1.2} />
-              <MiniMap
-                pannable
-                zoomable
-                position="bottom-left"
-                style={{ width: 160, height: 104 }}
-              />
+              <OverviewMap />
             </ReactFlow>
             {tables.length === 0 && !newTableAt && (
               <div className="empty">
@@ -1203,7 +1209,7 @@ function Diagram() {
             <CanvasToolbar
               showComments={showComments}
               onToggleComments={() => setShowComments((v) => !v)}
-              onFit={() => flow.fitView(FIT)}
+              onFit={showAll}
               onRelayout={viewing ? null : relayout}
               notation={notation}
               onNotation={changeNotation}
