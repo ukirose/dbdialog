@@ -204,6 +204,7 @@ function diagText(d: ViewDiagnostic): string {
 function errorText(e: ApiError): string {
   if (e.code === 'conflict' || e.code === 'not-found' || e.code === 'network')
     return t(`error.${e.code}`);
+  if (e.code === 'impossible') return t(`diag.${e.params?.why}`, e.params);
   if (e.code === 'invalid' || e.code === 'referenced' || e.code === 'exists')
     return t(`error.${e.code}`, { message: e.message });
   return t('error.other', { message: e.message });

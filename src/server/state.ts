@@ -5,7 +5,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import {
   type Author,
-  applyOps,
+  applyPossible,
   type DiffLine,
   type LayoutRoute,
   type Notation,
@@ -177,7 +177,7 @@ export class SchemaFile {
     text: string,
     send: boolean,
   ): State {
-    if (ops) applyOps(this.current(), ops);
+    if (ops) applyPossible(this.current(), ops);
     this.threads.add(spot ?? spotOfOps(ops ?? []), ops, by, text, send);
     return this.commented();
   }
@@ -351,7 +351,7 @@ export class SchemaFile {
   /** Writes edits to the file; the number to take them back with, if they changed it. */
   private write(ops: Op[], suggestion?: Edit['suggestion']): number | undefined {
     const current = this.current();
-    const next = applyOps(current, ops);
+    const next = applyPossible(current, ops);
     const renames = ops.filter(
       (op) => op.op === 'table.rename' || (op.op === 'column.update' && op.set.name),
     );

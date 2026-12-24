@@ -21,7 +21,8 @@ export interface LintEntry {
 
 const messages: Record<string, Message> = en;
 
-function wording(code: string, params: Record<string, string | number>): string {
+/** A problem in words, in English. */
+export function wording(code: string, params: Record<string, string | number>): string {
   const m = messages[`diag.${code}`];
   if (m === undefined) return code;
   return typeof m === 'function' ? m(params) : m;

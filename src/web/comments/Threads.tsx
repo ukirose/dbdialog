@@ -129,7 +129,12 @@ function ThreadBody(props: {
       )}
       {x.blocked && (
         <Flash variant="warning" className="note">
-          {t('suggest.blocked', { message: x.blocked.message })}
+          {t('suggest.blocked', {
+            message:
+              x.blocked.code === 'impossible'
+                ? t(`diag.${x.blocked.params.why}`, x.blocked.params)
+                : x.blocked.message,
+          })}
         </Flash>
       )}
       {x.messages
