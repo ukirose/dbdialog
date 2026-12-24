@@ -55,6 +55,24 @@ async function linkFrom(page: Page, table: string, column: string) {
   await expect(page.locator('.line-preview')).toBeVisible();
 }
 
+test('the page says that it is ready once the diagram is in place', async ({ page }) => {
+  // The tests here wait for that before they measure where things are.
+  await page.addInitScript(() => {
+    const at = () => document.querySelector<HTMLElement>('.react-flow__viewport')?.style.transform;
+    const seen = window as { placeWhenReady?: string };
+    new MutationObserver(() => {
+      if (document.querySelector('.app[data-fitted="true"]')) seen.placeWhenReady ??= at();
+    }).observe(document, { subtree: true, childList: true, attributes: true });
+  });
+  await page.reload();
+  await expect(page.locator('.app[data-fitted="true"]')).toBeVisible();
+  await page.waitForTimeout(300);
+  const place = await page.locator('.react-flow__viewport').evaluate((el) => el.style.transform);
+  expect(await page.evaluate(() => (window as { placeWhenReady?: string }).placeWhenReady)).toBe(
+    place,
+  );
+});
+
 test('a comment typed in place rewrites only that part of schema.sql', async ({ page }) => {
   const before = read();
   const row = node(page, 'loans').locator('.trow[data-column="status"]');

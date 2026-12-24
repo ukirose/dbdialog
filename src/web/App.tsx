@@ -841,9 +841,9 @@ function Diagram() {
     if (fitted.current || nodes.length === 0) return;
     fitted.current = true;
     const showAll = () =>
-      setTimeout(() => {
-        flow.fitView({ padding: around(canvas.current) });
-        setReady(true);
+      setTimeout(async () => {
+        await flow.fitView({ padding: around(canvas.current) });
+        setReady(true); // Not before: until then, everything is still about to move.
       }, 60);
     // Opened with no saved layout: lay it out properly once the boxes are measured.
     if (firstLayout.current === 'auto') setTimeout(() => layoutNow().finally(showAll), 80);
