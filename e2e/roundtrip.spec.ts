@@ -841,6 +841,48 @@ test('scrolling moves the diagram, also while commenting; with Ctrl it zooms', a
   await expect.poll(async () => (await view()).zoom).toBeGreaterThan(before.zoom);
 });
 
+test('the chat in the sidebar knows what is chosen, and shows the answer', async ({ page }) => {
+  await clearThreads(page);
+  await page.getByRole('button', { name: 'Chat', exact: true }).click();
+  const chosen = page.locator('.chat-chosen');
+  await expect(chosen).toHaveCount(0);
+  await node(page, 'loans').locator('.trow[data-column="status"] .cell-name').click();
+  await expect(chosen).toContainText('loans.status');
+  const input = page.getByRole('textbox', { name: 'Message to the agent' });
+  await input.fill('Is this wide enough?');
+  await input.press('Enter');
+  await expect(input).toHaveValue('');
+  const log = page.getByRole('log');
+  await expect(log).toContainText('Is this wide enough?');
+  await expect(page.locator('.pin')).toHaveCount(0);
+  const got = await (await api(page, '/api/threads/take', { session: 'e2e-chat' })).json();
+  expect(got[0].spots[0].label).toBe('column status of table loans');
+  await api(page, '/api/threads/reply', { id: got[0].thread.id, by: 'agent', text: 'Yes.' });
+  await expect(log).toContainText('Yes.');
+  await expect(page.getByRole('status')).toHaveCount(0); // It is there to read: no notice.
+
+  // Several tables, framed with Shift and a drag.
+  await page.getByRole('button', { name: 'Not about this' }).click();
+  const boxes = [
+    await node(page, 'tenants').boundingBox(),
+    await node(page, 'members').boundingBox(),
+  ];
+  const edge = (f: (b: { x: number; y: number; width: number; height: number }) => number) =>
+    boxes.map((b) => (b ? f(b) : 0));
+  await page.keyboard.down('Shift');
+  await page.mouse.move(Math.min(...edge((b) => b.x)) - 8, Math.min(...edge((b) => b.y)) - 8);
+  await page.mouse.down();
+  const right = Math.max(...edge((b) => b.x + b.width));
+  await page.mouse.move(right + 5, Math.max(...edge((b) => b.y + b.height)) + 5, { steps: 5 });
+  await page.mouse.up();
+  await page.keyboard.up('Shift');
+  await expect(chosen).toContainText('tenants');
+  await expect(chosen).toContainText('members');
+  await page.getByRole('button', { name: 'New chat' }).click();
+  await expect(log).not.toContainText('Yes.');
+  await clearThreads(page);
+});
+
 test('the page fits a narrow window: nothing runs past it, or under the bar', async ({ page }) => {
   await clearThreads(page);
   await api(page, '/api/threads', { spot: { things: [], place: null }, text: 'x' });

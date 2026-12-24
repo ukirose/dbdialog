@@ -151,6 +151,8 @@ Press _Comment_ in the top bar (or <kbd>C</kbd>), then:
 
 Without the mouse, the "…" menu of a table or a row does the same for that one. The agent gets the comment with the lines of the file it is about; its answer shows on the diagram, and the pin of the comment turns solid. Uncheck _Send to the agent_ to keep a note to yourself.
 
+To talk about more than one spot, use **Chat** in the sidebar. Each message carries what is chosen on the diagram: a table, a row, a line, or several tables framed with <kbd>Shift</kbd> and a drag. It reaches the agent the same way, and its answers show there.
+
 The mode in the top bar decides what an edit on the diagram does:
 
 - **Edit** writes it to `schema.sql`, as always.
