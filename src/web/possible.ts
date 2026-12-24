@@ -30,6 +30,24 @@ export function schemaOf(view: ViewSchema): Schema {
   return schema;
 }
 
+/**
+ * The text of some tables and of those they are joined to by foreign keys: all
+ * that an edit of them can make wrong. Reading the whole schema for every
+ * switch of a menu would be slow.
+ */
+export function sourceAround(view: ViewSchema, tables: Iterable<string>): string {
+  const names = new Set(tables);
+  const near = view.tables.filter(
+    (x) =>
+      names.has(x.name) ||
+      x.foreignKeys.some((fk) => names.has(fk.refTable)) ||
+      view.tables.some(
+        (y) => names.has(y.name) && y.foreignKeys.some((fk) => fk.refTable === x.name),
+      ),
+  );
+  return near.map((x) => (/;\s*$/.test(x.sql) ? x.sql : `${x.sql};`)).join('\n');
+}
+
 /** Why MySQL would refuse the result of these edits; null: it would not. */
 export function problemOf(source: string, ops: Op[]): Problem | null {
   try {

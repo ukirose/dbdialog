@@ -112,7 +112,7 @@ import { type Side, useKeys } from './keys';
 import { TypeOptions } from './panel/controls';
 import { Help, Overview } from './panel/Overview';
 import { TablePanel } from './panel/TablePanel';
-import { joinOf, possibleEnds, problemOf, schemaOf, why } from './possible';
+import { joinOf, possibleEnds, problemOf, sourceAround, why } from './possible';
 import { Search } from './Search';
 import type { Hit } from './schemaSearch';
 import { TipLayer } from './Tip';
@@ -1006,10 +1006,11 @@ function Diagram() {
             });
             const op = typed({ table, column: c.name });
             // Joined by foreign keys, columns have one type: they change together.
-            const joined = valueFlow(all, table, c.name)?.columns.map(typed) ?? [];
-            const alone = joined.length ? problemOf(schemaOf(now().schema).source, [op]) : null;
+            const joined = valueFlow(all, table, c.name)?.columns ?? [];
+            const source = sourceAround(now().schema, [table, ...joined.map((x) => x.table)]);
+            const alone = joined.length ? problemOf(source, [op]) : null;
             if (alone?.code === 'fk-type-mismatch')
-              send(joined, undefined, t('type.joined', { n: joined.length }));
+              send(joined.map(typed), undefined, t('type.joined', { n: joined.length }));
             else send([op]);
           } else if (c && field === 'comment' && v !== (c.comment ?? '')) {
             send([

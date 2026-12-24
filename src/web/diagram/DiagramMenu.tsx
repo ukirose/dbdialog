@@ -3,13 +3,13 @@
 
 import { ActionList, ActionMenu } from '@primer/react';
 import { KeybindingHint } from '@primer/react/experimental';
-import type { ReactNode, RefObject } from 'react';
-import type { Op } from '../../core/ops';
+import { type ReactNode, type RefObject, useMemo } from 'react';
+import type { ColumnPatch, Op } from '../../core/ops';
 import type { ViewColumn, ViewForeignKey, ViewSchema, ViewTable } from '../../core/view';
 import type { CanStep, History } from '../history';
 import { t } from '../i18n';
 import type { Run } from '../panel/TablePanel';
-import { problemOf, schemaOf, why } from '../possible';
+import { problemOf, sourceAround, why } from '../possible';
 import type { EditField } from './context';
 import { allowsNull } from './marks';
 
@@ -69,6 +69,53 @@ function uniqueOp(tbl: ViewTable, c: ViewColumn): Op {
   return k
     ? { op: 'key.delete', table: tbl.name, target: ref(k) }
     : { op: 'key.add', table: tbl.name, kind: 'unique', columns: [c.name], name: null };
+}
+
+/** The switches of a column; dimmed, with the reason, when MySQL would refuse what they do. */
+function Switches(props: { schema: ViewSchema; tbl: ViewTable; c: ViewColumn; run: Run }) {
+  const { schema, tbl, c, run } = props;
+  const items = useMemo(() => {
+    const source = sourceAround(schema, [tbl.name]);
+    const update = (set: ColumnPatch, expect: ColumnPatch): Op[] => [
+      { op: 'column.update', table: tbl.name, column: c.name, set, expect },
+    ];
+    const item = (label: string, on: boolean, ops: Op[], off = false) => ({
+      label,
+      on,
+      ops,
+      off,
+      problem: off ? null : problemOf(source, ops),
+    });
+    return [
+      item(
+        t('menu.allowNull'),
+        allowsNull(c),
+        update({ nullable: !allowsNull(c) }, { nullable: c.nullable }),
+      ),
+      item(t('menu.primaryKey'), c.primaryKey, primaryOps(tbl, c)),
+      item('UNIQUE', c.unique, [uniqueOp(tbl, c)], c.primaryKey),
+      item(
+        'AUTO_INCREMENT',
+        c.autoIncrement,
+        update({ autoIncrement: !c.autoIncrement }, { autoIncrement: c.autoIncrement }),
+      ),
+    ];
+  }, [schema, tbl, c]);
+  return (
+    <ActionList.Group selectionVariant="multiple">
+      {items.map((x) => (
+        <ActionList.Item
+          key={x.label}
+          selected={x.on}
+          disabled={x.off || x.problem !== null}
+          data-tip={x.problem ? why(x.problem) : undefined}
+          onSelect={() => run(x.ops)}
+        >
+          {x.label}
+        </ActionList.Item>
+      ))}
+    </ActionList.Group>
+  );
 }
 
 export function DiagramMenu(props: {
@@ -220,46 +267,9 @@ export function DiagramMenu(props: {
       </ActionList.Item>,
     );
 
-  const source = schemaOf(schema).source;
-  /** A switch of the column; dimmed, with the reason, when MySQL would refuse what it does. */
-  const toggle = (label: string, on: boolean, ops: Op[], off = false) => {
-    const problem = off ? null : problemOf(source, ops);
-    return (
-      <ActionList.Item
-        selected={on}
-        disabled={off || problem !== null}
-        data-tip={problem ? why(problem) : undefined}
-        onSelect={() => run(ops)}
-      >
-        {label}
-      </ActionList.Item>
-    );
-  };
-
   const body = c ? (
     <>
-      <ActionList.Group selectionVariant="multiple">
-        {toggle(t('menu.allowNull'), allowsNull(c), [
-          {
-            op: 'column.update',
-            table: tbl.name,
-            column: c.name,
-            set: { nullable: !allowsNull(c) },
-            expect: { nullable: c.nullable },
-          },
-        ])}
-        {toggle(t('menu.primaryKey'), c.primaryKey, primaryOps(tbl, c))}
-        {toggle('UNIQUE', c.unique, [uniqueOp(tbl, c)], c.primaryKey)}
-        {toggle('AUTO_INCREMENT', c.autoIncrement, [
-          {
-            op: 'column.update',
-            table: tbl.name,
-            column: c.name,
-            set: { autoIncrement: !c.autoIncrement },
-            expect: { autoIncrement: c.autoIncrement },
-          },
-        ])}
-      </ActionList.Group>
+      <Switches schema={schema} tbl={tbl} c={c} run={run} />
       <ActionList.Divider />
       <ActionList.Item onSelect={() => later(() => props.edit(tbl.name, 'name', c.name))}>
         {t('menu.rename')}
