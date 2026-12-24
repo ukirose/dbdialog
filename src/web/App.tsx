@@ -32,6 +32,7 @@ import {
   type OnNodeDrag,
   ReactFlow,
   ReactFlowProvider,
+  SelectionMode,
   useNodesState,
   useReactFlow,
 } from '@xyflow/react';
@@ -1336,7 +1337,8 @@ function Diagram() {
                 setTimeout(() => {
                   framing.current = false;
                   const framed = flow.getNodes().filter((n) => n.type === 'table' && n.selected);
-                  setGroup(framed.map((n) => n.id));
+                  if (framed.length === 1) select(framed[0]?.id ?? null);
+                  else setGroup(framed.map((n) => n.id));
                 });
               }}
               onNodeDragStop={onNodeDragStop}
@@ -1359,6 +1361,7 @@ function Diagram() {
               panOnScroll
               panOnScrollSpeed={1}
               snapToGrid
+              selectionMode={SelectionMode.Partial}
               snapGrid={[GRID, GRID]}
               deleteKeyCode={null}
               minZoom={0.1}
