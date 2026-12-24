@@ -314,6 +314,32 @@ export const en = {
     `The STORED generated column "${p.generated}" is computed from "${p.column}", so this foreign key cannot use ${p.action} (MySQL error 1215).`,
   'diag.fk-target-not-indexed': (p) =>
     `No index of "${p.refTable}" starts with (${p.columns}); MySQL cannot create this foreign key.`,
+  'diag.unknown-type': (p) => `MySQL has no type ${p.type} (column "${p.column}").`,
+  'diag.type-needs-length': (p) =>
+    `${p.type} of "${p.column}" needs a length or a list, such as VARCHAR(255) or ENUM('a', 'b').`,
+  'diag.auto-increment-type': (p) =>
+    `"${p.column}" is ${p.type}; only a column of whole numbers can have AUTO_INCREMENT (MySQL error 1063).`,
+  'diag.auto-increment-key': (p) =>
+    `"${p.column}" cannot have AUTO_INCREMENT: one column of a table can, and it must come first in a key (MySQL error 1075).`,
+  'diag.default-refused': (p) => {
+    const why: Record<string, string> = {
+      'auto-increment': 'has AUTO_INCREMENT, so it takes no DEFAULT (MySQL error 1067).',
+      'not-null': 'is NOT NULL, so DEFAULT NULL is refused (MySQL error 1067).',
+      blob: `is ${p.type}, which takes only an expression in parentheses as its DEFAULT (MySQL error 1101).`,
+    };
+    return `"${p.column}" ${why[p.reason as string]}`;
+  },
+  'diag.key-blob-column': (p) =>
+    `"${p.column}" is ${p.type}, which cannot be in a primary key, a UNIQUE key or an index (MySQL error 1170).`,
+  'diag.primary-key-null': (p) =>
+    `"${p.column}" allows NULL, so it cannot be in the primary key (MySQL error 1171).`,
+  'diag.primary-key-virtual': (p) =>
+    `"${p.column}" is a VIRTUAL generated column, so it cannot be in the primary key (MySQL error 3106).`,
+  'diag.fk-set-null': (p) =>
+    `"${p.column}" is NOT NULL, so its foreign key cannot use ${p.action} SET NULL (MySQL error 1830).`,
+  'diag.fk-action-check': (p) =>
+    `"${p.column}" is used in a CHECK, so its foreign key cannot use ${p.action} (MySQL error 3823).`,
+  'diag.duplicate-constraint': (p) => `The constraint name "${p.name}" is already used.`,
   'diag.unknown-column': (p) => `Table "${p.table}" has no column "${p.column}".`,
   'diag.duplicate-table': (p) => `Table "${p.table}" appears twice.`,
   'diag.duplicate-column': (p) => `Column "${p.column}" appears twice.`,

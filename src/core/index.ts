@@ -14,6 +14,7 @@ export {
   type OpErrorCode,
 } from './ops';
 export { parseSchema } from './parser';
+export { applyPossible, newProblem } from './refusals';
 export {
   describeSelection,
   type Selection,

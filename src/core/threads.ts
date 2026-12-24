@@ -4,7 +4,8 @@
 
 import { diffLines } from './linediff';
 import type { Schema } from './model';
-import { applyOps, type Op, OpError, type OpErrorCode } from './ops';
+import { type Op, OpError, type OpErrorCode } from './ops';
+import { applyPossible } from './refusals';
 import type { SelectionSpot } from './selection';
 import { type Place, type Thing, thingFrom, thingLabel, thingSpot } from './things';
 
@@ -76,7 +77,11 @@ export interface ViewThread extends Thread {
   /** What a suggestion would change in the file as it is now; once closed, what it did. */
   diff: DiffLine[] | null;
   /** Why a suggestion cannot be applied to the file as it is now. */
-  blocked: { code: OpErrorCode; message: string } | null;
+  blocked: {
+    code: OpErrorCode;
+    message: string;
+    params: Record<string, string | number>;
+  } | null;
 }
 
 const lower = (s: string) => s.toLowerCase();
@@ -84,12 +89,12 @@ const lower = (s: string) => s.toLowerCase();
 export function viewThread(source: string, t: Thread): ViewThread {
   if (!t.ops || t.closed) return { ...t, diff: t.record ?? null, blocked: null };
   try {
-    return { ...t, diff: diffLines(source, applyOps(source, t.ops)), blocked: null };
+    return { ...t, diff: diffLines(source, applyPossible(source, t.ops)), blocked: null };
   } catch (e) {
     const blocked =
       e instanceof OpError
-        ? { code: e.code, message: e.message }
-        : { code: 'invalid' as const, message: String(e) };
+        ? { code: e.code, message: e.message, params: e.params }
+        : { code: 'invalid' as const, message: String(e), params: {} };
     return { ...t, diff: null, blocked };
   }
 }

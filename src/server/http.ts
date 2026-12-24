@@ -6,6 +6,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { extname, join, posix, relative, sep } from 'node:path';
 import type { Author, LayoutRoute, Selection } from '../core/index';
 import { type Op, OpError, spotFrom } from '../core/index';
+import { wording } from './commands';
 import { isNotation, type LayoutInput } from './layout';
 import type { SchemaFile, State } from './state';
 
@@ -51,6 +52,7 @@ const STATUS: Record<OpError['code'], number> = {
   invalid: 422,
   referenced: 422,
   exists: 422,
+  impossible: 422,
 };
 
 const MAX_BODY = 1024 * 1024;
@@ -134,9 +136,10 @@ export function createApp(opts: ServerOptions): { server: Server; close: () => v
       send(res, 200, f());
     } catch (e) {
       if (e instanceof OpError) {
-        send(res, STATUS[e.code], {
-          error: { code: e.code, message: e.message, params: e.params },
-        });
+        // An agent reads the message; the page says it in the language of the user.
+        const message =
+          e.code === 'impossible' ? wording(String(e.params.why), e.params) : e.message;
+        send(res, STATUS[e.code], { error: { code: e.code, message, params: e.params } });
       } else {
         send(res, 500, { error: { code: 'internal', message: String(e) } });
       }

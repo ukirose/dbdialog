@@ -15,6 +15,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { applyOps, lint, type Op, parseSchema } from '../src/core/index';
 import { caseSql, FK_CASES } from '../test/fixtures/fk-cases';
+import { REFUSED_CASES } from '../test/fixtures/refused-cases';
 
 const MYSQL = [
   'compose',
@@ -315,6 +316,26 @@ for (const c of FK_CASES) {
   }
   mysql(`DROP DATABASE ${caseDb};`);
   const reported = lint(parseSchema(caseSql(c))).find((d) => FK_CODES.has(d.code))?.code ?? null;
+  check(
+    error === c.mysqlError && reported === c.lint,
+    `${c.name}: MySQL ${error === null ? 'accepts' : `error ${error}`}, DBdialog ${reported ?? 'reports nothing'}`,
+  );
+}
+
+// Columns, keys and constraints: the same, for what tableRules.ts knows.
+process.stdout.write('\n# columns, keys and constraints\n');
+for (const c of REFUSED_CASES) {
+  const caseDb = `dbdialog_verify_rule_${Date.now()}`;
+  mysql(`CREATE DATABASE ${caseDb};`);
+  let error: number | null = null;
+  try {
+    mysql(c.sql, caseDb);
+  } catch (e) {
+    const m = /ERROR (\d+)/.exec(String((e as { stderr?: string }).stderr ?? ''));
+    error = m ? Number(m[1]) : -1;
+  }
+  mysql(`DROP DATABASE ${caseDb};`);
+  const reported = lint(parseSchema(c.sql)).find((d) => d.severity === 'error')?.code ?? null;
   check(
     error === c.mysqlError && reported === c.lint,
     `${c.name}: MySQL ${error === null ? 'accepts' : `error ${error}`}, DBdialog ${reported ?? 'reports nothing'}`,

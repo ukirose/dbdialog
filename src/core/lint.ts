@@ -11,6 +11,7 @@ import {
   sharedColumns,
 } from './smells';
 import { unquoteIdent } from './sqltext';
+import { nameRules, tableRules } from './tableRules';
 import { fkMismatch } from './types';
 
 const lower = (s: string) => s.toLowerCase();
@@ -147,7 +148,8 @@ export function lint(schema: Schema): Diagnostic[] {
       if (fk.origin === 'table' && !unknown) out.push(...fkTargetIndex(t, fk, parent));
     }
   }
-  out.push(...smells(schema, tables));
+  for (const t of schema.tables) out.push(...tableRules(schema, t));
+  out.push(...nameRules(schema), ...smells(schema, tables));
   return out;
 }
 

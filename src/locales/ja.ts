@@ -311,6 +311,33 @@ export const ja: Record<MessageKey, Message> = {
     `STORED の生成列「${p.generated}」が「${p.column}」から計算されているので、この外部キーに ${p.action} は付けられません（MySQL エラー 1215）。`,
   'diag.fk-target-not-indexed': (p) =>
     `表「${p.refTable}」の (${p.columns}) を先頭に持つ索引がありません。MySQL では外部キーを作れません。`,
+  'diag.unknown-type': (p) => `「${p.column}」の型 ${p.type} は、MySQL にありません。`,
+  'diag.type-needs-length': (p) =>
+    `「${p.column}」の ${p.type} には、長さか値の一覧が要ります（例：VARCHAR(255)、ENUM('a', 'b')）。`,
+  'diag.auto-increment-type': (p) =>
+    `「${p.column}」は ${p.type} なので、AUTO_INCREMENT は付けられません。整数の列だけです（MySQL エラー 1063）。`,
+  'diag.auto-increment-key': (p) =>
+    `「${p.column}」に AUTO_INCREMENT は付けられません。表に1つだけで、主キーか UNIQUE・索引の先頭の列に限ります（MySQL エラー 1075）。`,
+  'diag.default-refused': (p) => {
+    const why: Record<string, string> = {
+      'auto-increment':
+        'AUTO_INCREMENT の列なので、DEFAULT は付けられません（MySQL エラー 1067）。',
+      'not-null': 'NOT NULL なので、DEFAULT NULL にはできません（MySQL エラー 1067）。',
+      blob: `${p.type} なので、DEFAULT は括弧に入れた式だけです（MySQL エラー 1101）。`,
+    };
+    return `「${p.column}」は ${why[p.reason as string]}`;
+  },
+  'diag.key-blob-column': (p) =>
+    `「${p.column}」は ${p.type} なので、主キー・UNIQUE・索引に使えません（MySQL エラー 1170）。`,
+  'diag.primary-key-null': (p) =>
+    `「${p.column}」は NULL を許すので、主キーに使えません（MySQL エラー 1171）。`,
+  'diag.primary-key-virtual': (p) =>
+    `「${p.column}」は VIRTUAL の生成列なので、主キーに使えません（MySQL エラー 3106）。`,
+  'diag.fk-set-null': (p) =>
+    `「${p.column}」は NOT NULL なので、この外部キーに ${p.action} SET NULL は付けられません（MySQL エラー 1830）。`,
+  'diag.fk-action-check': (p) =>
+    `「${p.column}」は CHECK に使われているので、この外部キーに ${p.action} は付けられません（MySQL エラー 3823）。`,
+  'diag.duplicate-constraint': (p) => `制約の名前「${p.name}」は、もう使われています。`,
   'diag.unknown-column': (p) => `表「${p.table}」に列「${p.column}」がありません。`,
   'diag.duplicate-table': (p) => `表「${p.table}」が2回出てきます。`,
   'diag.duplicate-column': (p) => `列「${p.column}」が2回出てきます。`,
