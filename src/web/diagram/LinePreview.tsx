@@ -8,6 +8,7 @@ import { type RefObject, useEffect, useRef, useState } from 'react';
 import type { Notation, ViewSchema } from '../../core/view';
 import { fkText } from '../fkInference';
 import { t } from '../i18n';
+import type { NewReference } from '../newColumn';
 import { isKey, type Join, type JoinEnd, whyShort } from '../possible';
 import { fkColor } from './colors';
 import { DASHED } from './edges';
@@ -114,6 +115,9 @@ export function LinePreview(props: {
   const many = props.notation === 'idef1x' ? 'dot' : 'zeroOrMany';
   const r = area.current?.getBoundingClientRect();
   const at = r && over && { x: over.at.x - r.left, y: over.at.y - r.top };
+  const side = `${r && at && at.x > r.width / 2 ? ' is-left' : ''}${
+    made?.ok && over && at && at.y > 64 && isAbove(made, over.at, over.el) ? ' is-up' : ''
+  }`;
   return (
     <div ref={area} className="line-area">
       {path && (
@@ -128,10 +132,7 @@ export function LinePreview(props: {
         </ViewportPortal>
       )}
       {at && (
-        <div
-          className={`line-preview${at.x > r.width / 2 ? ' is-left' : ''}`}
-          style={{ left: at.x, top: at.y }}
-        >
+        <div className={`line-preview${side}`} style={{ left: at.x, top: at.y }}>
           {made?.ok ? (
             <>
               <div>
@@ -160,6 +161,16 @@ export function LinePreview(props: {
       )}
     </div>
   );
+}
+
+/** Whether the pointer is above the row of its box that the line will end at. */
+function isAbove({ fk }: NewReference, at: Point, el: Element | null): boolean {
+  const box = el?.closest('.react-flow__node-table');
+  const columns = box?.getAttribute('data-id') === fk.refTable ? fk.refColumns : fk.columns;
+  return columns.some((name) => {
+    const row = box?.querySelector(`.trow[data-column="${CSS.escape(name)}"]`);
+    return !row || row.getBoundingClientRect().top > at.y; // A new one comes last.
+  });
 }
 
 /** How far a line goes out of a box before it turns: clear of the sign at its end. */

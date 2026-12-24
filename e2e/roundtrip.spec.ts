@@ -267,6 +267,10 @@ test('a foreign key can bring its column, which shows before it is written', asy
     { useInnerText: true },
   );
   await expect(column).toBeVisible();
+  // The label leaves the row in sight that the line ends at.
+  const label = await says.boundingBox();
+  const key = await rowOf(page, 'members', 'ID').boundingBox();
+  expect((label?.y ?? 0) + (label?.height ?? 0)).toBeLessThan(key?.y ?? 0);
   await page.mouse.move(...(await emptyPlace(page)), { steps: 4 });
   await expect(column).toHaveCount(0);
   expect(read()).toBe(before);

@@ -849,6 +849,8 @@ body {
 
 /* Beside the pointer: what a click will write, or why it cannot. */
 .line-preview {
+  --x: 16px;
+  --y: 16px;
   position: absolute;
   width: max-content;
   padding: 6px 8px;
@@ -859,7 +861,7 @@ body {
   background: var(--bgColor-emphasis);
   border-radius: var(--borderRadius-medium);
   box-shadow: var(--shadow-floating-small);
-  transform: translate(16px, 16px);
+  transform: translate(var(--x), var(--y));
   pointer-events: none;
 }
 
@@ -868,7 +870,12 @@ body {
 }
 
 .line-preview.is-left {
-  transform: translate(calc(-100% - 16px), 16px);
+  --x: calc(-100% - 16px);
+}
+
+/* The row that the line ends at is under the pointer. */
+.line-preview.is-up {
+  --y: calc(-100% - 12px);
 }
 
 /* ---------- Marks: icon and text ---------- */
