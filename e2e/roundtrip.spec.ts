@@ -9,7 +9,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { expect, type Page, test } from '@playwright/test';
+import { expect, type Locator, type Page, test } from '@playwright/test';
 
 const file = process.env.DBDIALOG_E2E_FILE as string;
 const original = readFileSync('test/fixtures/library.sql', 'utf8');
@@ -606,6 +606,11 @@ async function setMode(page: Page, from: string, to: string) {
   await page.getByRole('menuitemradio', { name: new RegExp(`^${to}`) }).click();
 }
 
+const onColumn = (table: string, column: string) => ({
+  things: [{ kind: 'column', table, column, part: null }],
+  place: null,
+});
+
 async function clearThreads(page: Page) {
   const state = await (await page.request.get('/api/state')).json();
   for (const x of state.threads as { id: number; closed: string | null }[])
@@ -635,7 +640,7 @@ test('a comment on a row goes to the agent, whose answer shows on its pin', asyn
   await page.keyboard.press('Escape');
 
   const got = await (await api(page, '/api/threads/take', { session: 'e2e-talk' })).json();
-  expect(got[0].spot.label).toBe('column status of table loans');
+  expect(got[0].spots[0].label).toBe('column status of table loans');
   await api(page, '/api/threads/reply', { id: got[0].thread.id, by: 'agent', text: 'Yes, it is.' });
   await expect(page.getByRole('status')).toContainText('Yes, it is.');
   await expect(row.locator('.pin.is-answered')).toBeVisible();
@@ -648,9 +653,149 @@ test('a comment on a row goes to the agent, whose answer shows on its pin', asyn
   await clearThreads(page);
 });
 
+/** The middle of an element on the screen; of a line, a point on it. */
+async function middle(on: Locator): Promise<[number, number]> {
+  return on.first().evaluate((el) => {
+    if (el instanceof SVGPathElement) {
+      const p = el.getPointAtLength(el.getTotalLength() / 2);
+      const { x, y } = p.matrixTransform(el.getScreenCTM() ?? undefined);
+      return [x, y] as [number, number];
+    }
+    const r = el.getBoundingClientRect();
+    return [r.left + r.width / 2, r.top + r.height / 2] as [number, number];
+  });
+}
+
+test('in the comment mode a click comments on what it hits, whatever it is, and does nothing else', async ({
+  page,
+}) => {
+  await clearThreads(page);
+  const mode = page.getByRole('button', { name: 'Comment', exact: true });
+  const card = page.getByRole('dialog', { name: 'Discussion' });
+  const row = node(page, 'loans').locator('.trow[data-column="status"]');
+  const line = page.locator('[data-testid^="rf__edge-loan_files"] .react-flow__edge-path');
+  const comment = async (at: [number, number], about: string | RegExp) => {
+    await page.mouse.click(...at);
+    await expect(card.locator('.talk-spot')).toHaveText(about);
+    await expect(card.getByRole('textbox')).toBeFocused();
+    await page.keyboard.type('why?');
+    await page.keyboard.press('Control+Enter');
+    await expect(card).toHaveCount(0);
+  };
+  await mode.click();
+  await comment(await middle(row.locator('.cell-type')), 'loans.status › Type');
+  await expect(row.locator('.pin')).toBeVisible();
+  await comment(
+    await middle(row.locator('.mark-check')),
+    "loans › CHECK (status IN ('new', 'active', 'closed'))",
+  );
+  await comment(await middle(line), 'loan_files (tenant_id, loan_id) → loans');
+  await expect(page.locator('.loose-pin .pin')).toHaveCount(1);
+  const box = await node(page, 'tenants').boundingBox();
+  if (!box) throw new Error('no box');
+  const empty: [number, number] = [box.x + box.width / 2, box.y - 40];
+  await comment(empty, /^Empty place near .*tenants/);
+  const pin = await page.locator('.loose-pin.is-place .pin').boundingBox();
+  expect(
+    Math.hypot((pin?.x ?? 0) - empty[0], (pin?.y ?? 0) + (pin?.height ?? 0) - empty[1]),
+  ).toBeLessThan(4);
+  // No click chose a table or opened a field.
+  await row.locator('.cell-type').dblclick();
+  await expect(page.locator('.tnode.is-selected, .cell-input')).toHaveCount(0);
+  // One Escape for the card, one for the mode.
+  await page.keyboard.press('Escape');
+  await expect(card).toHaveCount(0);
+  await expect(mode).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('Escape');
+  await expect(mode).toHaveAttribute('aria-pressed', 'false');
+  await row.locator('.cell-type').click();
+  await expect(node(page, 'loans').locator('.tnode.is-selected')).toBeVisible();
+
+  const got = await (await api(page, '/api/threads/take', { session: 'e2e-any' })).json();
+  expect(got.map((x: { spots: { label: string }[] }) => x.spots[0]?.label)).toEqual([
+    'the type of column status of table loans',
+    "CHECK (status IN ('new', 'active', 'closed')) of table loans",
+    'foreign key (tenant_id, loan_id) → loans (tenant_id, ID) of table loan_files',
+    undefined,
+  ]);
+  await clearThreads(page);
+});
+
+test('an area drawn on the diagram comments on all that is in it', async ({ page }) => {
+  await clearThreads(page);
+  const box = node(page, 'loans');
+  const rows = ['number', 'member_id', 'delivery_method_id'];
+  const rowOf = (name: string) => box.locator(`.trow[data-column="${name}"]`);
+  const before = await box.boundingBox();
+  const [from, to] = [
+    await rowOf('number').boundingBox(),
+    await rowOf(rows[2] ?? '').boundingBox(),
+  ];
+  if (!from || !to) throw new Error('no rows');
+  await page.keyboard.press('c');
+  await page.mouse.move(from.x - 12, from.y + 2);
+  await page.mouse.down();
+  await page.mouse.move(to.x + to.width / 2, to.y + to.height - 2, { steps: 6 });
+  await expect(page.locator('.trow[data-target]')).toHaveCount(3);
+  await page.mouse.up();
+  const card = page.getByRole('dialog', { name: 'Discussion' });
+  await expect(card.locator('.talk-spot')).toHaveText(rows.map((x) => `loans.${x}`).join(', '));
+  await page.keyboard.type('Are these three one thing?');
+  await page.keyboard.press('Control+Enter');
+  await page.keyboard.press('Escape');
+  // It drew an area: it did not move the box.
+  expect(await box.boundingBox()).toEqual(before);
+
+  const got = await (await api(page, '/api/threads/take', { session: 'e2e-area' })).json();
+  expect(got[0].spots.map((x: { label: string }) => x.label)).toEqual(
+    rows.map((x) => `column ${x} of table loans`),
+  );
+  // Its pin is at the corner of the rows, and shows them again.
+  const pin = page.locator('.loose-pin .pin');
+  await page.mouse.move(5, 5);
+  await expect(page.locator('[data-target]')).toHaveCount(0);
+  await pin.hover();
+  await expect(page.locator('.trow[data-target]')).toHaveCount(3);
+  await pin.click();
+  await expect(card).toContainText('Are these three one thing?');
+  await page.keyboard.press('Escape');
+  await clearThreads(page);
+});
+
+test('words selected in the SQL of a table are commented on as they are', async ({ page }) => {
+  await clearThreads(page);
+  await node(page, 'loans').locator('.thead-name').click();
+  await page.getByRole('button', { name: 'Comment', exact: true }).first().click();
+  const sql = page.locator('.sql');
+  await sql.scrollIntoViewIfNeeded();
+  // From the start of DEFAULT to the end of the line.
+  const [x, y, end] = await sql.evaluate((el) => {
+    const word = [...el.querySelectorAll('span')].find((s) => s.textContent === 'DEFAULT');
+    const next = word?.nextElementSibling?.nextElementSibling;
+    word?.scrollIntoView({ block: 'center', inline: 'center' });
+    const [a, b] = [word?.getBoundingClientRect(), next?.getBoundingClientRect()];
+    return [(a?.left ?? 0) + 1, ((a?.top ?? 0) + (a?.bottom ?? 0)) / 2, (b?.right ?? 0) - 1];
+  });
+  await page.mouse.move(x ?? 0, y ?? 0);
+  await page.mouse.down();
+  await page.mouse.move(end ?? 0, y ?? 0, { steps: 6 });
+  await page.mouse.up();
+  const card = page.getByRole('dialog', { name: 'Discussion' });
+  await expect(card.locator('.talk-spot')).toHaveText("loans › “DEFAULT 'new'”");
+  await page.keyboard.type('Why this one?');
+  await page.keyboard.press('Control+Enter');
+  await expect(card).toHaveCount(0);
+  const got = await (await api(page, '/api/threads/take', { session: 'e2e-sql' })).json();
+  expect(got[0].spots[0]).toMatchObject({
+    label: `"DEFAULT 'new'" in the SQL of table loans`,
+    text: "  status             VARCHAR(6) NOT NULL DEFAULT 'new',",
+  });
+  await clearThreads(page);
+});
+
 test('the page fits a narrow window: nothing runs past it, or under the bar', async ({ page }) => {
   await clearThreads(page);
-  await api(page, '/api/threads', { spot: { table: null, column: null, fk: null }, text: 'x' });
+  await api(page, '/api/threads', { spot: { things: [], place: null }, text: 'x' });
   await expect(page.getByRole('button', { name: 'Discussion 1' })).toBeVisible();
   const faults = () =>
     page.evaluate(() => {
@@ -704,7 +849,7 @@ test('the map shows only while a box is out of sight', async ({ page }) => {
 
 test('the card stays while the user types, whatever the agent does meanwhile', async ({ page }) => {
   await clearThreads(page);
-  const spot = { table: 'loans', column: 'status', fk: null };
+  const spot = onColumn('loans', 'status');
   await api(page, '/api/threads', { spot, text: 'First' });
   const pin = node(page, 'loans').locator('.trow[data-column="status"] .pin');
   await pin.click();
@@ -797,7 +942,7 @@ test('in the suggest mode an edit waits as a suggestion until it is applied', as
 test('the view mode hides the comments and changes nothing', async ({ page }) => {
   await clearThreads(page);
   await api(page, '/api/threads', {
-    spot: { table: 'loans', column: 'status', fk: null },
+    spot: onColumn('loans', 'status'),
     text: 'x',
   });
   await expect(page.locator('.pin')).toHaveCount(1);
@@ -829,7 +974,7 @@ test('a pin does not widen its box, so the lines keep their way', async ({ page 
   const before = await width();
   for (const text of ['one', 'two'])
     await api(page, '/api/threads', {
-      spot: { table: 'loans', column: 'status', fk: null },
+      spot: onColumn('loans', 'status'),
       text,
     });
   await expect(node(page, 'loans').locator('.pin')).toHaveText('2');
@@ -842,7 +987,7 @@ test('a pin stays large in a small diagram, with the menu of its row beside it',
 }) => {
   await clearThreads(page);
   await api(page, '/api/threads', {
-    spot: { table: 'loans', column: 'status', fk: null },
+    spot: onColumn('loans', 'status'),
     text: 'x',
   });
   const row = node(page, 'loans').locator('.trow[data-column="status"]');

@@ -7,6 +7,8 @@ import {
   Position,
 } from '@xyflow/react';
 import type { LayoutRoute, Notation, ViewForeignKey, ViewTable } from '../../core/view';
+import { PinPlace } from '../comments/Pins';
+import { about, fkThing, type Pin } from '../comments/spots';
 import { t } from '../i18n';
 import { fkColor, fkKey } from './colors';
 import { routeKey } from './elkLayout';
@@ -44,6 +46,8 @@ export interface FkEdgeData extends Record<string, unknown> {
   selfPair: boolean;
   /** The one line of its foreign key that shows the label (name, ON DELETE). */
   labeled: boolean;
+  /** The comments on the foreign key, on the line with the label. */
+  pin: Pin | null;
   notation: Notation;
   /** Every box: the arrow and the label go where no box hides them. */
   boxes: Box[];
@@ -107,6 +111,7 @@ export function buildEdges(
   emphasis: Emphasis,
   routes: Record<string, LayoutRoute> | null = null,
   notation: Notation = 'ie',
+  pins: Map<string, Pin> = new Map(),
 ): FkEdgeType[] {
   const byName = new Map(tables.map((x) => [x.name, x]));
   const all = Object.values(boxes);
@@ -175,6 +180,7 @@ export function buildEdges(
               route: route?.points ?? null,
               selfPair: self && col === refCol,
               labeled: false,
+              pin: null,
               notation,
               boxes: all,
             },
@@ -184,7 +190,10 @@ export function buildEdges(
       // The label goes on the first line that is more than a column's loop to itself.
       const own = lines.slice(first);
       const carrier = own.find((l) => !l.edge.data.selfPair) ?? own[0];
-      if (carrier) carrier.edge.data.labeled = true;
+      if (carrier) {
+        carrier.edge.data.labeled = true;
+        carrier.edge.data.pin = pins.get(key) ?? null;
+      }
     }
   }
 
@@ -275,37 +284,49 @@ function Line(props: {
   const at = props.label ?? (text ? labelPoint(props.path, d.boxes, half) : null);
   // IDEF1X writes "Z" beside the dot when the child has one row at most.
   const zero = idef && !bare && card.child === 'zeroOrOne';
+  // Beside the arrow, or where the label of a loop would be.
+  const beside = spot && (Math.abs(spot.angle % 180) === 90 ? { x: 18, y: 0 } : { x: 0, y: -16 });
+  const pinAt = spot && beside ? { x: spot.x + beside.x, y: spot.y + beside.y } : props.label;
   return (
     <>
-      <BaseEdge
-        id={props.id}
-        path={props.path}
-        {...ends}
-        interactionWidth={12}
-        style={{
-          stroke: stroke(d),
-          strokeDasharray: dash,
-          strokeLinecap: ignored ? 'round' : undefined,
-        }}
-      />
-      {!bare && spot && (
-        <path
-          className="fk-dir"
-          d="M -4 -4.5 L 2.5 0 L -4 4.5"
-          transform={`translate(${spot.x} ${spot.y}) rotate(${spot.angle})`}
-          style={{ stroke: stroke(d) }}
+      <g {...about(fkThing(d.table, d.fk))}>
+        <BaseEdge
+          id={props.id}
+          path={props.path}
+          {...ends}
+          interactionWidth={12}
+          style={{
+            stroke: stroke(d),
+            strokeDasharray: dash,
+            strokeLinecap: ignored ? 'round' : undefined,
+          }}
         />
-      )}
-      {zero && (
-        <text
-          className="fk-card"
-          x={props.start.x + props.start.dir * 13}
-          y={props.start.y - 7}
-          textAnchor="middle"
-          style={{ fill: stroke(d) }}
-        >
-          Z
-        </text>
+        {!bare && spot && (
+          <path
+            className="fk-dir"
+            d="M -4 -4.5 L 2.5 0 L -4 4.5"
+            transform={`translate(${spot.x} ${spot.y}) rotate(${spot.angle})`}
+            style={{ stroke: stroke(d) }}
+          />
+        )}
+        {zero && (
+          <text
+            className="fk-card"
+            x={props.start.x + props.start.dir * 13}
+            y={props.start.y - 7}
+            textAnchor="middle"
+            style={{ fill: stroke(d) }}
+          >
+            Z
+          </text>
+        )}
+      </g>
+      {d.pin && pinAt && (
+        <EdgeLabelRenderer>
+          <div className="loose-pin" style={{ left: pinAt.x, top: pinAt.y }}>
+            <PinPlace pin={d.pin} />
+          </div>
+        </EdgeLabelRenderer>
       )}
       {text && at && (
         <EdgeLabelRenderer>

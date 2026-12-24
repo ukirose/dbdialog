@@ -16,7 +16,7 @@ import {
 import { Button, Checkbox, Flash, IconButton, Label, Select, TextInput } from '@primer/react';
 import { useContext, useEffect, useRef, useState } from 'react';
 import type { Op } from '../../core/ops';
-import type { ThreadSpot } from '../../core/threads';
+import type { Thing } from '../../core/things';
 import type {
   ViewCheck,
   ViewColumn,
@@ -26,7 +26,15 @@ import type {
   ViewTable,
 } from '../../core/view';
 import { EditOnly, ReadOnly } from '../comments/mode';
-import { fkSpot, tableSpot } from '../comments/spots';
+import {
+  about,
+  checkThing,
+  columnThing,
+  fkThing,
+  keyThing,
+  tableThing,
+  warningThings,
+} from '../comments/spots';
 import { fkColor, fkKey } from '../diagram/colors';
 import { DiagramContext } from '../diagram/context';
 import { t } from '../i18n';
@@ -60,6 +68,7 @@ export function Diagnostics(props: {
             d.severity === 'error' ? 'danger' : d.severity === 'warning' ? 'warning' : 'default'
           }
           className="note"
+          {...about(...warningThings(d))}
         >
           {d.severity === 'error' ? <StopIcon /> : <AlertIcon />}
           <span>
@@ -76,8 +85,8 @@ export function Diagnostics(props: {
   );
 }
 
-/** Writes a comment about `spot`, or opens the ones there. */
-function TalkButton({ spot }: { spot: ThreadSpot }) {
+/** Writes a comment about a thing, or opens the ones there. */
+function TalkButton({ thing }: { thing: Thing }) {
   const act = useContext(DiagramContext);
   return (
     <EditOnly>
@@ -86,7 +95,7 @@ function TalkButton({ spot }: { spot: ThreadSpot }) {
         aria-label={t('talk.button')}
         size="small"
         variant="invisible"
-        onClick={(e) => act?.talk(e.currentTarget, spot, false)}
+        onClick={(e) => act?.talk(e.currentTarget, thing, false)}
       />
     </EditOnly>
   );
@@ -147,7 +156,7 @@ function ColumnDetails(props: {
         <ColumnsIcon size={14} />
         {t('details.column', { column: c.name })}
         <span className="spacer" />
-        <TalkButton spot={tableSpot(table.name, c.name)} />
+        <TalkButton thing={columnThing(table.name, c.name)} />
         <IconButton
           icon={XIcon}
           aria-label={t('common.close')}
@@ -156,12 +165,12 @@ function ColumnDetails(props: {
           onClick={props.onClose}
         />
       </h3>
-      <div className="hint mono field">
+      <div className="hint mono field" {...about(columnThing(table.name, c.name))}>
         {c.name} {c.type}
       </div>
       {props.flow && <FlowText flow={props.flow} />}
       {!c.generated && (
-        <label className="field">
+        <label className="field" {...about(columnThing(table.name, c.name, 'default'))}>
           <span className="field-label">DEFAULT</span>
           <EditText
             value={c.default ?? ''}
@@ -198,7 +207,7 @@ function ColumnDetails(props: {
         </label>
       </div>
       {genOn && (
-        <div className="gen field">
+        <div className="gen field" {...about(columnThing(table.name, c.name, 'generated'))}>
           <EditText
             value={c.generated?.expr ?? ''}
             mono
@@ -284,7 +293,7 @@ function ColumnDetails(props: {
 function KeyItem(props: { table: ViewTable; k: ViewKey; run: Run }) {
   const { table, k, run } = props;
   return (
-    <div className="item">
+    <div className="item" {...about(keyThing(table.name, k))}>
       <div className="item-head">
         <Label variant={k.kind === 'unique' ? 'done' : 'secondary'}>{k.kind.toUpperCase()}</Label>
         {k.origin === 'table' ? (
@@ -347,7 +356,11 @@ function FkItem(props: {
   const update = (patch: Record<string, unknown>) =>
     run([{ op: 'fk.update', table: table.name, target: ref(fk), fk: patch }]);
   return (
-    <div ref={el} className={`item${props.focused ? ' is-focused' : ''}`}>
+    <div
+      ref={el}
+      className={`item${props.focused ? ' is-focused' : ''}`}
+      {...about(fkThing(table.name, fk))}
+    >
       <button
         type="button"
         className="item-summary"
@@ -441,7 +454,7 @@ function FkItem(props: {
                   {t('key.delete')}
                 </Button>
                 <span className="spacer" />
-                <TalkButton spot={fkSpot(table.name, fk)} />
+                <TalkButton thing={fkThing(table.name, fk)} />
               </div>
             </EditOnly>
           )}
@@ -454,7 +467,7 @@ function FkItem(props: {
 function CheckItem(props: { table: ViewTable; c: ViewCheck; run: Run }) {
   const { table, c, run } = props;
   return (
-    <div className="item">
+    <div className="item" {...about(checkThing(table.name, c))}>
       <div className="item-head">
         <Label variant="attention">CHECK</Label>
         {c.origin === 'table' ? (
@@ -533,11 +546,11 @@ function NewCheck(props: { table: ViewTable; run: Run; onDone: () => void }) {
   );
 }
 
-function SqlView({ sql }: { sql: string }) {
+function SqlView({ table, sql }: { table: string; sql: string }) {
   const [copied, setCopied] = useState(false);
   return (
     <div className="sql-wrap">
-      <pre className="sql">
+      <pre className="sql" data-table={table}>
         <code>
           {highlightSql(sql).map((part, i) => (
             // biome-ignore lint/suspicious/noArrayIndexKey: the runs are rebuilt whole from the text
@@ -596,7 +609,7 @@ export function TablePanel(props: {
         meta={t('table.line', { line: table.line })}
         onClose={props.onClose}
       >
-        <TalkButton spot={tableSpot(table.name)} />
+        <TalkButton thing={tableThing(table.name)} />
       </PanelHeader>
       {chosen && (
         <ColumnDetails
@@ -621,6 +634,7 @@ export function TablePanel(props: {
                 <button
                   type="button"
                   className={`detail-row${c.name === props.column ? ' is-chosen' : ''}`}
+                  {...about(columnThing(table.name, c.name))}
                   onClick={() => props.onChooseColumn(c.name)}
                 >
                   <span className="detail-name">{c.name}</span>
@@ -634,11 +648,13 @@ export function TablePanel(props: {
 
       <section className="section">
         <h3 className="section-title">{t('table.primaryKey')}</h3>
-        <ColumnList
-          value={table.primaryKey?.columns ?? []}
-          options={table.columns.map((c) => c.name)}
-          onChange={(v) => run([{ op: 'key.setPrimary', table: table.name, columns: v }])}
-        />
+        <div {...(table.primaryKey && about(keyThing(table.name, table.primaryKey)))}>
+          <ColumnList
+            value={table.primaryKey?.columns ?? []}
+            options={table.columns.map((c) => c.name)}
+            onChange={(v) => run([{ op: 'key.setPrimary', table: table.name, columns: v }])}
+          />
+        </div>
         {!table.primaryKey && <div className="hint">{t('key.none')}</div>}
       </section>
 
@@ -700,7 +716,7 @@ export function TablePanel(props: {
 
       <section className="section">
         <h3 className="section-title">{t('table.sql')}</h3>
-        <SqlView sql={table.sql} />
+        <SqlView table={table.name} sql={table.sql} />
         <EditOnly>
           <div className="actions">
             <Button

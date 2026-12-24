@@ -5,16 +5,33 @@
 import { diffLines } from './linediff';
 import type { Schema } from './model';
 import { applyOps, type Op, OpError, type OpErrorCode } from './ops';
-import { type SelectionSpot, selectionSpot } from './selection';
+import type { SelectionSpot } from './selection';
+import { type Place, type Thing, thingFrom, thingLabel, thingSpot } from './things';
 
 export type Author = 'user' | 'agent';
 
-/** What a thread is about: the whole schema (table null), a table, a column or a foreign key. */
+/** What a thread is about. */
 export interface ThreadSpot {
-  table: string | null;
-  column: string | null;
-  /** A foreign key, by what it says: its id changes when others come and go. */
-  fk: { columns: string[]; refTable: string } | null;
+  /** Several: an area drawn around them. None: a place of the diagram, or the whole schema. */
+  things: Thing[];
+  place: Place | null;
+}
+
+export const WHOLE: ThreadSpot = { things: [], place: null };
+
+/** A spot as it came in a request or from the file of comments; null when it is none. */
+export function spotFrom(v: unknown): ThreadSpot | null {
+  const { things, place } = (v ?? {}) as { things?: unknown; place?: Partial<Place> | null };
+  if (!Array.isArray(things)) return null;
+  const known = things.map(thingFrom).filter((x) => x !== null);
+  if (known.length < things.length) return null;
+  if (!place) return { things: known, place: null };
+  const { x, y, near } = place;
+  if (!Number.isFinite(x) || !Number.isFinite(y) || !Array.isArray(near)) return null;
+  return {
+    things: known,
+    place: { x: Number(x), y: Number(y), near: near.filter((n) => typeof n === 'string') },
+  };
 }
 
 export interface ThreadMessage {
@@ -70,96 +87,107 @@ export function viewThread(source: string, t: Thread): ViewThread {
   }
 }
 
-/** The place in the file a thread is about; null for the whole schema, or when it is gone. */
-export function threadSpot(schema: Schema, spot: ThreadSpot): SelectionSpot | null {
-  if (!spot.table) return null;
-  const same = (a: string[], b: string[]) =>
-    a.length === b.length && a.every((x, i) => lower(x) === lower(b[i] ?? ''));
-  const fk = spot.fk;
-  const found =
-    fk &&
-    schema.tables
-      .find((t) => t.name === spot.table)
-      ?.foreignKeys.find(
-        (f) =>
-          lower(f.ref.table.name) === lower(fk.refTable) &&
-          same(
-            f.columns.parts.map((p) => p.column ?? ''),
-            fk.columns,
-          ),
-      );
-  return selectionSpot(schema, {
-    table: spot.table,
-    column: spot.column,
-    fkId: found ? found.id : null,
-  });
-}
-
-/** Where a thread is, in words, whether or not it is still in the file. */
-export function spotLabel(spot: ThreadSpot): string {
-  if (!spot.table) return 'the whole schema';
-  if (spot.fk)
-    return `foreign key (${spot.fk.columns.join(', ')}) → ${spot.fk.refTable} of table ${spot.table}`;
-  return spot.column ? `column ${spot.column} of table ${spot.table}` : `table ${spot.table}`;
-}
-
 /** The spot after `ops` renamed tables or columns. */
 export function followRenames(spot: ThreadSpot, ops: Op[]): ThreadSpot {
-  let s = spot;
+  let { things, place } = spot;
   for (const op of ops) {
     if (op.op === 'table.rename') {
       const to = (name: string) => (lower(name) === lower(op.table) ? op.to : name);
-      s = {
-        ...s,
-        table: s.table && to(s.table),
-        fk: s.fk && { ...s.fk, refTable: to(s.fk.refTable) },
-      };
-    } else if (op.op === 'column.update' && op.set.name && s.table) {
-      if (lower(s.table) !== lower(op.table)) continue;
+      things = things.map((x) => ({
+        ...x,
+        table: to(x.table),
+        ...(x.kind === 'fk' && { refTable: to(x.refTable) }),
+      }));
+      place = place && { ...place, near: place.near.map(to) };
+    } else if (op.op === 'column.update' && op.set.name) {
       const name = op.set.name;
       const to = (c: string) => (lower(c) === lower(op.column) ? name : c);
-      s = {
-        ...s,
-        column: s.column && to(s.column),
-        fk: s.fk && { ...s.fk, columns: s.fk.columns.map(to) },
-      };
+      things = things.map((x) => {
+        if (lower(x.table) !== lower(op.table)) return x;
+        if (x.kind === 'column') return { ...x, column: to(x.column) };
+        if (x.kind === 'warning') return { ...x, column: x.column && to(x.column) };
+        return x.kind === 'fk' || x.kind === 'key' ? { ...x, columns: x.columns.map(to) } : x;
+      });
     }
   }
-  return s;
+  return { things, place };
 }
 
 /** What an edit is about, so its suggestion is pinned there. */
 export function spotOfOps(ops: Op[]): ThreadSpot {
   const op = ops[0];
-  if (!op || op.op === 'table.add') return { table: null, column: null, fk: null };
-  const column = op.op === 'column.update' || op.op === 'column.delete' ? op.column : null;
-  return { table: op.table, column, fk: null };
+  if (!op || op.op === 'table.add') return WHOLE;
+  const { table } = op;
+  const thing: Thing =
+    op.op === 'column.update' || op.op === 'column.delete'
+      ? { kind: 'column', table, column: op.column, part: null }
+      : { kind: 'table', table, part: null };
+  return { things: [thing], place: null };
 }
 
 /** A thread and its place, as an agent is told about it. */
 export interface ThreadAnswer {
   thread: ViewThread;
-  spot: SelectionSpot | null;
+  /** What it is about, as it is in the file now; without what is gone from it. */
+  spots: SelectionSpot[];
   /** The schema file, as an absolute path. */
   file: string;
 }
 
 const quote = (s: string) => (/^[\w./-]+$/.test(s) ? s : `'${s.replaceAll("'", "'\\''")}'`);
 
+/** The things a thread is about that are still in the file. */
+export function threadSpots(schema: Schema, spot: ThreadSpot): SelectionSpot[] {
+  return spot.things.map((x) => thingSpot(schema, x)).filter((x) => x !== null);
+}
+
+const lineText = ([a, b]: [number, number]) => (a === b ? `line ${a}` : `lines ${a}-${b}`);
+
+/** More lines than this are not quoted: the agent has the file. */
+const MOST_LINES = 200;
+
+/** The lines of all of them, each once, in the order of the file. */
+function excerpt(spots: SelectionSpot[]): string {
+  const out: string[] = [];
+  let last = 0;
+  const inOrder = [...spots].sort((a, b) => a.lines[0] - b.lines[0] || b.lines[1] - a.lines[1]);
+  for (const { lines, text } of inOrder) {
+    if (lines[1] <= last) continue;
+    if (last > 0 && lines[0] > last + 1) out.push('…');
+    out.push(...text.split('\n').slice(Math.max(0, last + 1 - lines[0])));
+    last = lines[1];
+  }
+  return out.length > MOST_LINES ? '' : out.join('\n');
+}
+
+/** Where a thread is: ` line 36 (column status of table loans)`, or a list for an area. */
+function describePlace(spot: ThreadSpot, spots: SelectionSpot[]): string[] {
+  const [only] = spot.things;
+  if (!only) {
+    const near = spot.place?.near.length ? `, near ${spot.place.near.join(' and ')}` : '';
+    return [spot.place ? ` (an empty place of the diagram${near})` : ' (the whole schema)'];
+  }
+  if (spot.things.length === 1) {
+    const [at] = spots;
+    if (!at) return [` (${thingLabel(only)}; no longer in the file)`];
+    return [` ${lineText(at.lines)} (${at.label})`];
+  }
+  const gone = spot.things.length - spots.length;
+  return [
+    `, ${spot.things.length} things in an area of the diagram:`,
+    ...spots.map((x) => `- ${lineText(x.lines)}: ${x.label}`),
+    ...(gone > 0 ? [`- ${gone} no longer in the file`] : []),
+  ];
+}
+
 /** What the agent is told, with the file's path as the session sees it. */
 export function describeThreads(answers: ThreadAnswer[], path: (file: string) => string): string {
   if (answers.length === 0) return '';
   const out: string[] = [];
-  for (const { thread: t, spot, file } of answers) {
+  for (const { thread: t, spots, file } of answers) {
     const p = path(file);
-    const lines = spot
-      ? ` line${spot.lines[0] === spot.lines[1] ? ` ${spot.lines[0]}` : `s ${spot.lines[0]}-${spot.lines[1]}`}`
-      : '';
-    const gone = t.spot.table && !spot ? '; no longer in the file' : '';
-    const what = t.ops ? 'Suggested edit' : 'Comment';
-    out.push(
-      `${what} ${t.id} in DBdialog: ${p}${lines} (${spot?.label ?? spotLabel(t.spot)}${gone})`,
-    );
+    const [first, ...list] = describePlace(t.spot, spots);
+    out.push(`${t.ops ? 'Suggested edit' : 'Comment'} ${t.id} in DBdialog: ${p}${first}`, ...list);
     if (t.ops) {
       if (t.blocked) out.push(`It no longer applies to the file: ${t.blocked.message}`);
       else {
@@ -169,7 +197,10 @@ export function describeThreads(answers: ThreadAnswer[], path: (file: string) =>
         for (const d of t.diff ?? []) out.push(`${d.sign}${d.text}`);
         out.push('```');
       }
-    } else if (spot) out.push('```sql', spot.text, '```');
+    } else {
+      const sql = excerpt(spots);
+      if (sql) out.push('```sql', sql, '```');
+    }
     for (const m of t.messages) {
       if (m.by === 'user' && !m.send) continue; // A note the user kept to themselves.
       if (m.text) out.push(`${m.by === 'user' ? 'User' : 'You'}: ${m.text}`);

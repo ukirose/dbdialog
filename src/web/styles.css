@@ -1516,7 +1516,89 @@ body {
   box-shadow: none;
 }
 
-/* View mode: what edits is out of sight; the dots stay in place, lines are measured from them. */
+.tkey .pin-place {
+  margin-left: auto;
+}
+
+.tkey-delete + .pin-place {
+  margin-left: 0;
+}
+
+/* On no box: beside a line, at the corner of an area, or with its tip on an empty place. */
+.loose-pin {
+  position: absolute;
+  z-index: 1;
+  pointer-events: all;
+  transform: translate(-50%, -50%);
+}
+
+.loose-pin .pin-place {
+  transform-origin: center;
+}
+
+.loose-pin.is-place {
+  transform: translate(0, -100%);
+}
+
+.loose-pin.is-place .pin-place {
+  transform-origin: left bottom;
+}
+
+.appbar button[aria-pressed="true"] {
+  color: var(--fgColor-accent);
+  background: var(--bgColor-accent-muted);
+  border-color: var(--borderColor-accent-emphasis);
+}
+
+/* What a comment is about, or would be. */
+[data-target] {
+  outline: 2px solid var(--borderColor-accent-emphasis);
+  outline-offset: 1px;
+}
+
+.trow[data-target],
+.tkey[data-target],
+.cell[data-target] {
+  background: var(--bgColor-accent-muted);
+}
+
+/* Its neighbors, one above and one below, would hide an outline around it. */
+.trow[data-target],
+.tkey[data-target] {
+  outline-offset: -2px;
+}
+
+g[data-target] {
+  outline: none;
+}
+
+.fk-edge g[data-target] .react-flow__edge-path {
+  stroke-width: 3.5;
+}
+
+::highlight(quote) {
+  background-color: var(--bgColor-attention-muted);
+}
+
+/* The comment mode: the pointer picks what to comment on. */
+.main.is-commenting :is(.canvas, .panel [data-about]),
+.main.is-commenting
+  :is(.canvas, .panel [data-about])
+  :not(.pin, .pin *, .canvas-toolbar *, .react-flow__minimap *) {
+  cursor: crosshair;
+  user-select: none;
+}
+
+.comment-area {
+  position: fixed;
+  z-index: 1;
+  background: color-mix(in srgb, var(--bgColor-accent-emphasis) 10%, transparent);
+  border: 1.5px solid var(--borderColor-accent-emphasis);
+  border-radius: 3px;
+  pointer-events: none;
+}
+
+/* View and comment mode: what edits is out of sight; the dots stay in place, lines are measured from them. */
 .canvas.is-view .thandle.react-flow__handle,
 .canvas.is-view .row-menu,
 .canvas.is-view .thead-menu,
