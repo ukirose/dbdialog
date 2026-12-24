@@ -1140,10 +1140,8 @@ test('Delete and the arrows act on a line or on framed tables, and not in the vi
     await page.mouse.up();
     await page.keyboard.up('Shift');
   };
-  await frame(['member_codes']);
   await frame(['tenants', 'member_codes']);
-  const framed = await page.locator('.tnode.is-selected').count();
-  expect(framed).toBeGreaterThan(1);
+  await expect(page.locator('.canvas')).toHaveClass(/has-group/);
   const at = () =>
     node(page, 'member_codes').evaluate(
       (el) => new DOMMatrix((el as HTMLElement).style.transform).f,
@@ -1153,6 +1151,16 @@ test('Delete and the arrows act on a line or on framed tables, and not in the vi
   await expect.poll(at).toBe(from + 8);
   await press('Control+z');
   await expect.poll(at).toBe(from);
+
+  // While something else goes on, no box moves behind its back: that would not be saved.
+  await press('Escape');
+  await node(page, 'member_codes').locator('.thead').click();
+  await page.getByRole('button', { name: 'Index', exact: true }).click();
+  await node(page, 'member_codes').focus();
+  await press('ArrowDown');
+  await page.waitForTimeout(200);
+  expect(await at()).toBe(from);
+  await press('Escape');
 
   await press('Escape');
   await setMode(page, 'Edit', 'View');

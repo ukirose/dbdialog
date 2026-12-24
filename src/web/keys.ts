@@ -89,9 +89,10 @@ export function useKeys(act: (action: KeyAction, focused: HTMLElement) => boolea
         if (!(el.closest('.canvas') || (el === document.body && !sidebar))) return;
         if (/^(edit|addColumn)$/.test(action) && el.closest('button, a')) return;
       }
-      if (!(e.repeat && ONCE.test(action)) && !latest.current(action, el)) return;
-      e.preventDefault();
-      e.stopPropagation();
+      const done = (e.repeat && ONCE.test(action)) || latest.current(action, el);
+      if (done) e.preventDefault();
+      // With the arrows, React Flow would move a box, and that would not be saved.
+      if (done || ARROWS[e.key as keyof typeof ARROWS]) e.stopPropagation();
     };
     window.addEventListener('pointerdown', press, true);
     // Before React Flow, a card or a menu hears of it.
