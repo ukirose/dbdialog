@@ -46,6 +46,8 @@ export interface TableNodeData extends Record<string, unknown> {
   editing: { field: EditField; column: string | null } | null;
   /** A new column being typed in this box: after which column (null: at the end). */
   draft: { after: string | null } | null;
+  /** While something is made from columns: those that can be taken. Null: nothing is. */
+  reach: Set<string> | null;
   /** While a key is being made: its kind and the columns picked, in order. */
   picking: { kind: 'unique' | 'index'; columns: string[] } | null;
   /** The column whose details the sidebar shows. */
@@ -207,6 +209,7 @@ function Row(props: {
   if (hl) classes.push('is-hl');
   if (data.chosen === c.name) classes.push('is-chosen');
   if (data.picking) classes.push('is-picking');
+  if (data.reach && !data.reach.has(c.name)) classes.push('is-out');
   if (picked >= 0) classes.push('is-picked');
   const cell = (field: EditField, text: string | null, mono: boolean) =>
     editing === field ? (

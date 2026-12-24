@@ -530,6 +530,16 @@ body {
   background: var(--bgColor-neutral-muted);
 }
 
+/* While something is made from columns: this one cannot be taken. */
+.trow.is-out {
+  cursor: not-allowed;
+}
+
+.canvas.is-connecting .trow.is-out:hover,
+.trow.is-out.is-picking:hover {
+  background: none;
+}
+
 .trow.is-picked {
   background: var(--bgColor-accent-muted);
 }
@@ -544,6 +554,10 @@ body {
 
 .cell:empty {
   padding-left: 0;
+}
+
+.trow.is-out > .cell {
+  opacity: 0.35;
 }
 
 .cell-name {
@@ -826,6 +840,10 @@ body {
   pointer-events: all;
 }
 
+.canvas.is-connecting .react-flow .is-out > .trow-drop.react-flow__handle {
+  cursor: not-allowed;
+}
+
 .canvas.is-connecting .trow:hover {
   background: var(--bgColor-accent-muted);
 }
@@ -847,14 +865,17 @@ body {
   pointer-events: none;
 }
 
-.line-area svg {
+.line-area > svg {
   position: absolute;
   width: 100%;
   height: 100%;
 }
 
-/* Beside the pointer that draws a line: what the line will write. */
+/* Beside the pointer that draws a line: what the line will write, or why it cannot. */
 .line-preview {
+  display: flex;
+  gap: 6px;
+  align-items: center;
   position: absolute;
   padding: 6px 8px;
   color: var(--fgColor-onEmphasis);

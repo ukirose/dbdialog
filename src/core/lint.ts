@@ -11,7 +11,7 @@ import {
   sharedColumns,
 } from './smells';
 import { unquoteIdent } from './sqltext';
-import { nameRules, tableRules } from './tableRules';
+import { actionRules, nameRules, tableRules } from './tableRules';
 import { fkMismatch } from './types';
 
 const lower = (s: string) => s.toLowerCase();
@@ -232,6 +232,20 @@ function smells(schema: Schema, tables: Map<string, TableDef>): Diagnostic[] {
     }
   }
   return out;
+}
+
+/** Every reason for MySQL to refuse a foreign key to `parent`. */
+export function foreignKeyRules(
+  schema: Schema,
+  t: TableDef,
+  fk: ForeignKeyDef,
+  parent: TableDef,
+): Diagnostic[] {
+  return [
+    ...fkColumnRules(schema, t, fk, parent),
+    ...fkTargetIndex(t, fk, parent),
+    ...actionRules(schema, t, fk),
+  ];
 }
 
 /**

@@ -5,10 +5,11 @@ import { ActionList, ActionMenu } from '@primer/react';
 import { KeybindingHint } from '@primer/react/experimental';
 import type { ReactNode, RefObject } from 'react';
 import type { Op } from '../../core/ops';
-import type { ViewForeignKey, ViewTable } from '../../core/view';
+import type { ViewColumn, ViewForeignKey, ViewSchema, ViewTable } from '../../core/view';
 import type { CanStep, History } from '../history';
 import { t } from '../i18n';
 import type { Run } from '../panel/TablePanel';
+import { problemOf, schemaOf, why } from '../possible';
 import type { EditField } from './context';
 import { allowsNull } from './marks';
 
@@ -35,12 +36,47 @@ const lower = (s: string) => s.toLowerCase();
  */
 const later = (f: () => void) => setTimeout(f, 50);
 
+/** Takes a column into the primary key, or out of it. */
+function primaryOps(tbl: ViewTable, c: ViewColumn): Op[] {
+  const pk = tbl.primaryKey?.columns ?? [];
+  if (c.primaryKey)
+    return [
+      {
+        op: 'key.setPrimary',
+        table: tbl.name,
+        columns: pk.filter((x) => lower(x) !== lower(c.name)),
+      },
+    ];
+  const key: Op = { op: 'key.setPrimary', table: tbl.name, columns: [...pk, c.name] };
+  // A primary key column must be NOT NULL; MySQL refuses one declared NULL.
+  if (c.nullable !== true) return [key];
+  const set: Op = {
+    op: 'column.update',
+    table: tbl.name,
+    column: c.name,
+    set: { nullable: false },
+    expect: { nullable: true },
+  };
+  return [set, key];
+}
+
+/** Makes a UNIQUE key of one column, or deletes it. */
+function uniqueOp(tbl: ViewTable, c: ViewColumn): Op {
+  const k = tbl.keys.find(
+    (x) =>
+      x.kind === 'unique' && x.columns.length === 1 && lower(x.columns[0] ?? '') === lower(c.name),
+  );
+  return k
+    ? { op: 'key.delete', table: tbl.name, target: ref(k) }
+    : { op: 'key.add', table: tbl.name, kind: 'unique', columns: [c.name], name: null };
+}
+
 export function DiagramMenu(props: {
   target: MenuTarget;
   anchor: RefObject<HTMLElement | null>;
   /** Only what does not change anything. */
   viewing: boolean;
-  tables: ViewTable[];
+  schema: ViewSchema;
   width: number | null;
   onClose: () => void;
   run: Run;
@@ -61,7 +97,7 @@ export function DiagramMenu(props: {
   showAll: () => void;
   relayout: () => void;
 }) {
-  const { target, run, viewing } = props;
+  const { target, run, viewing, schema } = props;
   const menu = (body: ReactNode) => (
     <ActionMenu
       open
@@ -138,7 +174,7 @@ export function DiagramMenu(props: {
     );
   }
 
-  const tbl = props.tables.find((x) => x.name === target.table);
+  const tbl = schema.tables.find((x) => x.name === target.table);
   if (!tbl) return null;
 
   if (target.kind === 'line') {
@@ -184,89 +220,45 @@ export function DiagramMenu(props: {
       </ActionList.Item>,
     );
 
+  const source = schemaOf(schema).source;
+  /** A switch of the column; dimmed, with the reason, when MySQL would refuse what it does. */
+  const toggle = (label: string, on: boolean, ops: Op[], off = false) => {
+    const problem = off ? null : problemOf(source, ops);
+    return (
+      <ActionList.Item
+        selected={on}
+        disabled={off || problem !== null}
+        data-tip={problem ? why(problem) : undefined}
+        onSelect={() => run(ops)}
+      >
+        {label}
+      </ActionList.Item>
+    );
+  };
+
   const body = c ? (
     <>
       <ActionList.Group selectionVariant="multiple">
-        <ActionList.Item
-          selected={allowsNull(c)}
-          disabled={c.primaryKey}
-          onSelect={() =>
-            run([
-              {
-                op: 'column.update',
-                table: tbl.name,
-                column: c.name,
-                set: { nullable: !allowsNull(c) },
-                expect: { nullable: c.nullable },
-              },
-            ])
-          }
-        >
-          {t('menu.allowNull')}
-        </ActionList.Item>
-        <ActionList.Item
-          selected={c.primaryKey}
-          onSelect={() => {
-            const pk = tbl.primaryKey?.columns ?? [];
-            const ops: Op[] = [];
-            if (c.primaryKey) {
-              ops.push({
-                op: 'key.setPrimary',
-                table: tbl.name,
-                columns: pk.filter((x) => lower(x) !== lower(c.name)),
-              });
-            } else {
-              // A primary key column must be NOT NULL; MySQL refuses one declared NULL.
-              if (c.nullable === true)
-                ops.push({
-                  op: 'column.update',
-                  table: tbl.name,
-                  column: c.name,
-                  set: { nullable: false },
-                  expect: { nullable: true },
-                });
-              ops.push({ op: 'key.setPrimary', table: tbl.name, columns: [...pk, c.name] });
-            }
-            run(ops);
-          }}
-        >
-          {t('menu.primaryKey')}
-        </ActionList.Item>
-        <ActionList.Item
-          selected={c.unique}
-          disabled={c.primaryKey}
-          onSelect={() => {
-            const k = tbl.keys.find(
-              (x) =>
-                x.kind === 'unique' &&
-                x.columns.length === 1 &&
-                lower(x.columns[0] ?? '') === lower(c.name),
-            );
-            run([
-              k
-                ? { op: 'key.delete', table: tbl.name, target: ref(k) }
-                : { op: 'key.add', table: tbl.name, kind: 'unique', columns: [c.name], name: null },
-            ]);
-          }}
-        >
-          UNIQUE
-        </ActionList.Item>
-        <ActionList.Item
-          selected={c.autoIncrement}
-          onSelect={() =>
-            run([
-              {
-                op: 'column.update',
-                table: tbl.name,
-                column: c.name,
-                set: { autoIncrement: !c.autoIncrement },
-                expect: { autoIncrement: c.autoIncrement },
-              },
-            ])
-          }
-        >
-          AUTO_INCREMENT
-        </ActionList.Item>
+        {toggle(t('menu.allowNull'), allowsNull(c), [
+          {
+            op: 'column.update',
+            table: tbl.name,
+            column: c.name,
+            set: { nullable: !allowsNull(c) },
+            expect: { nullable: c.nullable },
+          },
+        ])}
+        {toggle(t('menu.primaryKey'), c.primaryKey, primaryOps(tbl, c))}
+        {toggle('UNIQUE', c.unique, [uniqueOp(tbl, c)], c.primaryKey)}
+        {toggle('AUTO_INCREMENT', c.autoIncrement, [
+          {
+            op: 'column.update',
+            table: tbl.name,
+            column: c.name,
+            set: { autoIncrement: !c.autoIncrement },
+            expect: { autoIncrement: c.autoIncrement },
+          },
+        ])}
       </ActionList.Group>
       <ActionList.Divider />
       <ActionList.Item onSelect={() => later(() => props.edit(tbl.name, 'name', c.name))}>

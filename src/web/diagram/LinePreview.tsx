@@ -2,11 +2,13 @@
 // line is dragged from a dot to a column (React Flow draws it), or the dot is
 // clicked and then the column.
 
+import { CircleSlashIcon } from '@primer/octicons-react';
 import { getBezierPath, type Handle, Position, useConnection } from '@xyflow/react';
 import { useEffect, useRef, useState } from 'react';
-import type { ViewTable } from '../../core/view';
-import { fkText, inferForeignKey, type LineEnd } from '../fkInference';
+import type { ViewSchema } from '../../core/view';
+import { fkText, type LineEnd } from '../fkInference';
 import { t } from '../i18n';
+import { joinOf, whyShort } from '../possible';
 
 /** The column a handle of a box stands for: its id is a side and the name. */
 export const columnAt = (table: string, handle: string): LineEnd => ({
@@ -29,13 +31,15 @@ interface Point {
 }
 
 export function LinePreview(props: {
-  tables: ViewTable[];
+  schema: ViewSchema;
+  /** No column can be joined to the one the line comes from. */
+  nowhere: boolean;
   /** The column whose dot was clicked, or that the menu named. */
   from: LineEnd | null;
   /** The column clicked then; null: something else was. */
   onEnd: (to: LineEnd | null, single: boolean) => void;
 }) {
-  const { tables, from } = props;
+  const { schema, from } = props;
   const line = useConnection();
   // Alt joins one column only, also when it is pressed on the way.
   const [alt, setAlt] = useState(false);
@@ -105,7 +109,7 @@ export function LinePreview(props: {
         targetPosition: dot.side === Position.Left ? Position.Right : Position.Left,
       });
   }
-  const made = label?.from && label.to && inferForeignKey(tables, label.from, label.to, alt);
+  const made = label?.from && label.to && joinOf(schema, label.from, label.to, alt);
   return (
     <div ref={area} className="line-area">
       {path && (
@@ -122,8 +126,18 @@ export function LinePreview(props: {
             <>
               {t('fk.one')} <span className="mono">{fkText(made.table, made.fk)}</span>
             </>
+          ) : made && (made.problem || made.exists) ? (
+            <>
+              <CircleSlashIcon size={12} />
+              {made.problem ? whyShort(made.problem) : t('fk.exists')}
+            </>
+          ) : props.nowhere ? (
+            <>
+              <CircleSlashIcon size={12} />
+              {t('fk.nowhere')}
+            </>
           ) : (
-            t(made && made.reason === 'exists' ? 'fk.exists' : from ? 'fk.pick' : 'fk.drawing')
+            t(from ? 'fk.pick' : 'fk.drawing')
           )}
         </div>
       )}
