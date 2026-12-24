@@ -1011,6 +1011,14 @@ test('Delete and the arrows act on a line or on framed tables, and not in the vi
   await press('Control+z');
   await expect.poll(read).toBe(before);
 
+  // From a select box and a checkbox of the sidebar too, which type nothing.
+  const auto = page.locator('#dbdialog-panel').getByRole('checkbox', { name: 'AUTO_INCREMENT' });
+  await node(page, 'loans').locator('.trow[data-column="ID"]').click();
+  await auto.click();
+  await expect.poll(read).not.toBe(before);
+  await press('Control+z');
+  await expect.poll(read).toBe(before);
+
   await press('Escape');
   const frame = async (names: string[]) => {
     const all = await Promise.all(names.map((name) => node(page, name).boundingBox()));

@@ -795,8 +795,10 @@ function Diagram() {
   );
 
   // Scrolling as a touchpad does it, for the first time: the other way is one press away.
+  const offered = useRef(storedPointing() !== null);
   useWheelZoom(pointing, () => {
-    if (storedPointing()) return;
+    if (offered.current) return;
+    offered.current = true;
     storePointing(pointing);
     setToast({
       text: t('pointing.zooms'),
