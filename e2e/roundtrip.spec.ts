@@ -245,7 +245,7 @@ test('a foreign key can be made by two clicks, and nothing by one', async ({ pag
   await dot();
   await row('loan_files', 'ID').hover();
   await page.mouse.move(...(await emptyPlace(page)), { steps: 3 });
-  await expect(says).toHaveText('Click the column it references');
+  await expect(says).toHaveText('Foreign key: click the other column (Esc to stop)');
   await page.keyboard.press('Escape');
   await expect(says).toHaveCount(0);
   await dot();

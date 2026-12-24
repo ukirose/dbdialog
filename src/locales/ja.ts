@@ -136,7 +136,7 @@ export const ja: Record<MessageKey, Message> = {
   'menu.toChild': (p) => `参照元の ${p.table} へ`,
   'menu.deleteFk': 'この外部キーを削除',
   'common.redo': 'やり直す',
-  'fk.pick': '参照する先の列をクリック',
+  'fk.pick': '外部キー：つなぐ相手の列をクリック（Esc でやめる）',
   'draft.name': '列の名前',
   'draft.comment': '説明',
   'pick.hint': '列を順に押してください',

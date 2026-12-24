@@ -141,7 +141,7 @@ export const en = {
   'menu.toChild': (p) => `Go to ${p.table}, the referencing table`,
   'menu.deleteFk': 'Delete this foreign key',
   'common.redo': 'Redo',
-  'fk.pick': 'Click the column it references',
+  'fk.pick': 'Foreign key: click the other column (Esc to stop)',
   'draft.name': 'column_name',
   'draft.comment': 'description',
   'pick.hint': 'Click the columns in order',
