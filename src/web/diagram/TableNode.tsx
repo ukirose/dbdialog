@@ -240,7 +240,13 @@ function Row(props: {
         className="trow-drop"
         isConnectableStart={false}
       />
-      <Handle type="source" position={Position.Left} id={`l:${c.name}`} className="thandle" />
+      <Handle
+        type="source"
+        position={Position.Left}
+        id={`l:${c.name}`}
+        className="thandle"
+        data-tip={t('fk.draw')}
+      />
       {/* biome-ignore lint/a11y/noStaticElementInteractions: a mouse shortcut; the "…" menu and Tab reach the same edit */}
       <span
         className={`cell cell-name${c.primaryKey ? ' is-pk' : ''}`}
@@ -294,7 +300,13 @@ function Row(props: {
           </button>
         </PinPlace>
       </span>
-      <Handle type="source" position={Position.Right} id={`r:${c.name}`} className="thandle" />
+      <Handle
+        type="source"
+        position={Position.Right}
+        id={`r:${c.name}`}
+        className="thandle"
+        data-tip={t('fk.draw')}
+      />
     </div>
   );
 }

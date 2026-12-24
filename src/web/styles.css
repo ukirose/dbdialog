@@ -825,6 +825,26 @@ body {
   background: var(--bgColor-accent-muted);
 }
 
+/* Beside the pointer that draws a line: what the line will write. */
+.line-preview {
+  position: absolute;
+  z-index: 6;
+  padding: 6px 8px;
+  color: var(--fgColor-onEmphasis);
+  font-size: 12px;
+  line-height: 1.45;
+  white-space: nowrap;
+  background: var(--bgColor-emphasis);
+  border-radius: var(--borderRadius-medium);
+  box-shadow: var(--shadow-floating-small);
+  transform: translate(16px, 16px);
+  pointer-events: none;
+}
+
+.line-preview.is-left {
+  transform: translate(calc(-100% - 16px), 16px);
+}
+
 /* ---------- Marks: icon and text ---------- */
 
 .marks {
