@@ -143,7 +143,7 @@ test('while a line is drawn, it says which foreign key it will write', async ({ 
   await page.mouse.move(x, y);
   await page.mouse.down();
   await page.mouse.move(x + 20, y + 4);
-  await expect(says).toHaveText('Foreign key: drop it on the other column');
+  await expect(says).toHaveText('Foreign key: drop it on the other column or table');
   await over('tenants', 'ID');
   await expect(says).toHaveText('Foreign key loans (member_id) → tenants (ID)');
   const [px] = await middle(node(page, 'tenants').locator('.trow[data-column="ID"]'));
@@ -242,6 +242,48 @@ test('joined columns change their type together, and a type MySQL lacks is refus
   await expect.poll(read).toBe(before);
 });
 
+test('a foreign key can bring its column: from the table, or by a key drawn to a table', async ({
+  page,
+}) => {
+  const before = read();
+  const says = page.locator('.line-preview');
+  const written = async () => {
+    await expect
+      .poll(read)
+      .toContain('  FOREIGN KEY (tenant_id, member_id) REFERENCES members (tenant_id, ID)');
+    const now = read();
+    expect(now).toMatch(
+      /CREATE TABLE member_codes \([^;]*\n {2}member_id +BIGINT UNSIGNED NOT NULL,\n/,
+    );
+    await expect(
+      node(page, 'member_codes').locator('.trow[data-column="member_id"]'),
+    ).toBeVisible();
+    await page.keyboard.press('Control+z'); // Both at once.
+    await expect.poll(read).toBe(before);
+  };
+  await node(page, 'member_codes').locator('.thead-name').click();
+  await node(page, 'member_codes').getByRole('button', { name: 'Foreign key' }).click();
+  await expect(says).toHaveText('Foreign key: click the table it references (Esc to stop)');
+  await node(page, 'members').locator('.thead-name').hover();
+  await expect(says).toHaveText(
+    'Foreign key member_codes (tenant_id, member_id) → members (tenant_id, ID) New column: member_id BIGINT UNSIGNED',
+  );
+  await node(page, 'members').locator('.thead-name').click();
+  await written();
+
+  const dot = node(page, 'members').locator('[data-handleid="r:ID"]');
+  await dot.hover();
+  await page.mouse.down();
+  const [x, y] = await middle(dot);
+  await page.mouse.move(x + 20, y + 4);
+  await page.mouse.move(...(await middle(node(page, 'member_codes').locator('.thead-name'))), {
+    steps: 5,
+  });
+  await expect(says).toContainText('New column: member_id');
+  await page.mouse.up();
+  await written();
+});
+
 /** A point of the diagram with no box, no line and no bar on it. */
 const emptyPlace = (page: Page) =>
   page.locator('.canvas').evaluate((canvas) => {
@@ -322,7 +364,7 @@ test('a foreign key can be made by two clicks, and nothing by one', async ({ pag
   await dot();
   await row('loan_files', 'ID').hover();
   await page.mouse.move(...(await emptyPlace(page)), { steps: 3 });
-  await expect(says).toHaveText('Foreign key: click the other column (Esc to stop)');
+  await expect(says).toHaveText('Foreign key: click the other column or table (Esc to stop)');
   await page.keyboard.press('Escape');
   await expect(says).toHaveCount(0);
   await dot();

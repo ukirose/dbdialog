@@ -871,11 +871,18 @@ body {
   height: 100%;
 }
 
+/* A line can go to a table as a whole: its header takes it. */
+.canvas.is-connecting .thead:hover {
+  background: var(--bgColor-accent-muted);
+}
+
 /* Beside the pointer that draws a line: what the line will write, or why it cannot. */
 .line-preview {
   display: flex;
-  gap: 6px;
+  flex-wrap: wrap;
+  gap: 2px 6px;
   align-items: center;
+  width: max-content;
   position: absolute;
   padding: 6px 8px;
   color: var(--fgColor-onEmphasis);
@@ -887,6 +894,10 @@ body {
   box-shadow: var(--shadow-floating-small);
   transform: translate(16px, 16px);
   pointer-events: none;
+}
+
+.line-new {
+  flex-basis: 100%;
 }
 
 .line-preview.is-left {

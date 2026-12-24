@@ -133,7 +133,7 @@ export function DiagramMenu(props: {
   comment: (table: string, column: string | null) => void;
   startPick: (table: string, kind: 'unique' | 'index') => void;
   setWidth: (table: string, width: number | null) => void;
-  makeFk: (table: string, column: string) => void;
+  makeFk: (table: string, column: string | null) => void;
   goTo: (table: string) => void;
   /** The foreign key in the sidebar. */
   lineDetails: (table: string, fk: ViewForeignKey) => void;
@@ -319,6 +319,9 @@ export function DiagramMenu(props: {
       <ActionList.Item onSelect={() => later(() => props.addColumn(tbl.name, null))}>
         {t('table.addColumn')}
         {keys('Shift+Enter')}
+      </ActionList.Item>
+      <ActionList.Item onSelect={() => later(() => props.makeFk(tbl.name, null))}>
+        {t('menu.makeFk')}
       </ActionList.Item>
       <ActionList.Item onSelect={() => props.startPick(tbl.name, 'unique')}>
         {t('menu.addUnique')}

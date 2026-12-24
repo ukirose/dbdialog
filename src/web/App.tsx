@@ -98,21 +98,30 @@ import {
   rowCenter,
   toGrid,
 } from './diagram/geometry';
-import { columnAt, LinePreview } from './diagram/LinePreview';
+import { columnAt, endAt, LinePreview } from './diagram/LinePreview';
 import { Markers } from './diagram/Markers';
 import { NewTableNode, type NewTableNodeType } from './diagram/NewTableNode';
 import { OverviewMap } from './diagram/OverviewMap';
 import { useRightButton } from './diagram/rightButton';
 import { TableNode, type TableNodeType } from './diagram/TableNode';
 import { type Pointing, storedPointing, storePointing, useWheelZoom } from './diagram/wheel';
-import { fkText, inferForeignKey, type LineEnd } from './fkInference';
+import { fkText, type LineEnd } from './fkInference';
 import { type Places, type Step, useHistory } from './history';
 import { applyDefault, chooseLang, getLang, type Lang, t } from './i18n';
 import { type Side, useKeys } from './keys';
+import { opsOf } from './newColumn';
 import { TypeOptions } from './panel/controls';
 import { Help, Overview } from './panel/Overview';
 import { TablePanel } from './panel/TablePanel';
-import { joinOf, possibleEnds, problemOf, sourceAround, why } from './possible';
+import {
+  isKey,
+  type JoinEnd,
+  joinOf,
+  possibleEnds,
+  problemOf,
+  sourceAround,
+  why,
+} from './possible';
 import { Search } from './Search';
 import type { Hit } from './schemaSearch';
 import { TipLayer } from './Tip';
@@ -240,9 +249,9 @@ function Diagram() {
   const [focusFk, setFocusFk] = useState<{ table: string; fkId: string } | null>(null);
   const [hover, setHover] = useState<Hover>(null);
   /** The column a line is being dragged from. */
-  const [dragging, setDragging] = useState<LineEnd | null>(null);
-  /** The column a foreign key is being made from by clicks: the next one names the other. */
-  const [linking, setLinking] = useState<LineEnd | null>(null);
+  const [dragging, setDragging] = useState<JoinEnd | null>(null);
+  /** What a foreign key is being made from by clicks: the next one names the other end. */
+  const [linking, setLinking] = useState<JoinEnd | null>(null);
   const [editing, setEditing] = useState<{
     table: string;
     field: EditField;
@@ -1162,23 +1171,27 @@ function Diagram() {
 
   /** Writes the foreign key that two columns joined on the diagram stand for. */
   const connect = useCallback(
-    async (from: LineEnd, to: LineEnd, single: boolean) => {
-      const all = latest.current.tables;
-      const r = inferForeignKey(all, from, to, single);
+    async (from: JoinEnd, to: JoinEnd, single: boolean) => {
+      const { schema, mode: how, run: send } = latest.current;
+      const r = joinOf(schema, from, to, single);
       if (!r.ok) {
-        if (r.reason === 'exists') setToast({ text: t('fk.exists'), tone: 'info' });
+        if (r.problem) setToast({ text: why(r.problem), tone: 'error' });
+        else if (r.exists) setToast({ text: t('fk.exists'), tone: 'info' });
         return;
       }
-      if (latest.current.mode !== 'edit') {
-        latest.current.run([{ op: 'fk.add', table: r.table, fk: r.fk }]);
+      const ops = opsOf(r);
+      if (how !== 'edit') {
+        send(ops);
         return;
       }
       const before = new Set(
-        all.find((x) => x.name === r.table)?.foreignKeys.map((f) => `${f.id}\u0000${f.text}`),
+        schema.tables
+          .find((x) => x.name === r.table)
+          ?.foreignKeys.map((f) => `${f.id}\u0000${f.text}`),
       );
       const fk = fkText(r.table, r.fk);
       const res = await history.inTurn(async () => {
-        const answer = await sendOps([{ op: 'fk.add', table: r.table, fk: r.fk }]);
+        const answer = await sendOps(ops);
         if (answer.ok && answer.state.edit !== undefined)
           done({ kind: 'edit', id: answer.state.edit }, t('fk.created', { fk }));
         return answer;
@@ -1693,15 +1706,14 @@ function Diagram() {
                 setToast(null);
                 setDragging(nodeId && handleId ? columnAt(nodeId, handleId) : null);
               }}
-              onConnectEnd={(_e, { isValid, fromHandle: from, toHandle: to }) => {
+              onConnectEnd={(e, { isValid, fromHandle: from, toHandle: to }) => {
                 setDragging(null);
-                if (isValid || !from?.id || !to?.id) return;
-                const a = columnAt(from.nodeId, from.id);
-                const b = columnAt(to.nodeId, to.id);
-                const r = joinOf(state.schema, a, b, altDown.current);
-                if (r.ok) return;
-                if (r.problem) setToast({ text: why(r.problem), tone: 'error' });
-                else if (r.exists) setToast({ text: t('fk.exists'), tone: 'info' });
+                if (isValid || !from?.id) return; // Joined by onConnect.
+                const at = 'changedTouches' in e ? e.changedTouches[0] : e;
+                const end = to?.id
+                  ? columnAt(to.nodeId, to.id)
+                  : endAt(at ? document.elementFromPoint(at.clientX, at.clientY) : null, null);
+                if (end) connect(columnAt(from.nodeId, from.id), end, altDown.current);
               }}
               isValidConnection={({ source, sourceHandle, target, targetHandle }) => {
                 if (!sourceHandle || !targetHandle) return false;
@@ -1742,7 +1754,7 @@ function Diagram() {
               nodesDraggable={!viewing}
               nodesConnectable={!viewing}
               connectionMode={ConnectionMode.Loose}
-              connectionRadius={24}
+              connectionRadius={8} // A whole row takes a line, and the header is the table.
               connectOnClick={false} // Ours shows what it does; see `linking`.
               zoomOnDoubleClick={false}
               // What scrolling does without a pinch is worked out in useWheelZoom.
@@ -1760,7 +1772,7 @@ function Diagram() {
               <OverviewMap />
               <LinePreview
                 schema={state.schema}
-                nowhere={ends?.size === 0}
+                nowhere={ends?.size === 0 && joining !== null && !isKey(state.schema, joining)}
                 from={linking}
                 onEnd={(to, single) => {
                   if (!linking) return;
