@@ -470,7 +470,7 @@ body {
   grid-template-columns: subgrid;
   grid-column: 1 / -1;
   align-items: center;
-  height: 26px;
+  height: 24px; /* three steps of the grid: geometry.ts */
   border-top: var(--borderWidth-thin) solid var(--borderColor-muted);
 }
 
@@ -546,7 +546,7 @@ body {
   text-overflow: ellipsis;
   color: var(--fgColor-muted);
   font-size: 11px;
-  line-height: 26px;
+  line-height: 24px;
 }
 
 .tnode.has-width .cell-comment {

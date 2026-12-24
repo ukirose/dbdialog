@@ -21,7 +21,7 @@ import { PinPlace } from '../comments/Pins';
 import { about, columnThing, keyThing, type Pin, tableThing } from '../comments/spots';
 import { t } from '../i18n';
 import { type ColumnValues, type DiagramActions, DiagramContext, type EditField } from './context';
-import { boxRows, listedKeys } from './geometry';
+import { boxRows, listedKeys, toGrid } from './geometry';
 import { allowsNull, ColumnMarks, KeyMark, NullMark, OptionalNote } from './marks';
 import { alternateKeys, columnAlternateKeys, isDependent } from './notation';
 
@@ -441,7 +441,7 @@ export const TableNode = memo(function TableNode({ data, selected }: NodeProps<T
     const startW = el.getBoundingClientRect().width / zoom;
     let w = startW;
     const move = (ev: globalThis.PointerEvent) => {
-      w = Math.max(160, startW + (ev.clientX - startX) / zoom);
+      w = toGrid(Math.max(160, startW + (ev.clientX - startX) / zoom));
       el.style.width = `${w}px`;
       el.classList.add('has-width');
     };

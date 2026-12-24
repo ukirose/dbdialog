@@ -68,7 +68,7 @@ import {
   SelfLoopEdge,
 } from './diagram/edges';
 import { elkLayout, type Measured } from './diagram/elkLayout';
-import { autoLayout, nodeSize, placeNew, rowCenter } from './diagram/geometry';
+import { autoLayout, GRID, nodeSize, placeNew, rowCenter, toGrid } from './diagram/geometry';
 import { Markers } from './diagram/Markers';
 import { NewTableNode, type NewTableNodeType } from './diagram/NewTableNode';
 import { OverviewMap } from './diagram/OverviewMap';
@@ -552,7 +552,10 @@ function Diagram() {
             ...(prevById.get(x.name) ?? {}),
             id: x.name,
             type: 'table',
-            position: placed[x.name] ?? { x: 0, y: 0 },
+            position: {
+              x: toGrid(placed[x.name]?.x ?? 0),
+              y: toGrid(placed[x.name]?.y ?? 0),
+            },
             data: {
               table: x,
               notation,
@@ -583,7 +586,7 @@ function Diagram() {
           ...(p ?? {}),
           id: NEW_TABLE,
           type: 'newTable',
-          position: p?.position ?? newTableAt,
+          position: p?.position ?? { x: toGrid(newTableAt.x), y: toGrid(newTableAt.y) },
           data: { lang },
           selected: false,
         } as NewTableNodeType);
@@ -637,7 +640,15 @@ function Diagram() {
     } catch {
       // ELK could not run: the simple layered layout still puts every box somewhere sensible.
       const auto = autoLayout(all, comments);
-      setNodes((prev) => prev.map((n) => ({ ...n, position: auto[n.id] ?? n.position })));
+      setNodes((prev) =>
+        prev.map((n) => ({
+          ...n,
+          position: {
+            x: toGrid(auto[n.id]?.x ?? n.position.x),
+            y: toGrid(auto[n.id]?.y ?? n.position.y),
+          },
+        })),
+      );
       saveLayout(auto);
     }
   }, [setNodes, setState]);
@@ -1286,11 +1297,16 @@ function Diagram() {
               connectionMode={ConnectionMode.Loose}
               connectionRadius={24}
               zoomOnDoubleClick={false}
+              // As in whiteboards: two fingers move the diagram, a pinch or ⌘ (Ctrl) + scroll zooms.
+              panOnScroll
+              panOnScrollSpeed={1}
+              snapToGrid
+              snapGrid={[GRID, GRID]}
               deleteKeyCode={null}
               minZoom={0.1}
               maxZoom={2}
             >
-              <Background variant={BackgroundVariant.Dots} gap={20} size={1.2} />
+              <Background variant={BackgroundVariant.Dots} gap={GRID * 2} size={1.2} />
               <OverviewMap />
               <LoosePins
                 pins={pins.loose}
