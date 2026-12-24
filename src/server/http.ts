@@ -169,6 +169,13 @@ export function createApp(opts: ServerOptions): { server: Server; close: () => v
           if (body.spot && !spot) throw new OpError('invalid', 'unknown place for a comment');
           return file.comment(spot, ops, by, text, toAgent);
         });
+      case '/chat':
+        return answer(res, () => {
+          needText();
+          const spot = spotFrom(body.spot);
+          if (!spot) throw new OpError('invalid', 'unknown place for a message');
+          return file.chat(spot, text);
+        });
       case '/reply':
         return answer(res, () => {
           needText();

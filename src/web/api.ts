@@ -38,6 +38,7 @@ export const sendOps = (ops: Op[]) => post('/api/ops', { ops });
 export const talk = {
   create: (spot: ThreadSpot, text: string, send: boolean) =>
     post('/api/threads', { spot, text, send }),
+  chat: (spot: ThreadSpot, text: string) => post('/api/threads/chat', { spot, text }),
   suggest: (ops: Op[]) => post('/api/threads', { ops }),
   reply: (id: number, text: string, send: boolean) =>
     post('/api/threads/reply', { id, text, send }),

@@ -112,6 +112,25 @@ describe('comments and suggested edits', () => {
     expect(await hook('a')).toContain('User: Then make it an ENUM');
   });
 
+  it('is one chat in the sidebar, each message about what is chosen', async () => {
+    await post('/chat', { spot: { things: [], place: null }, text: 'What is missing?' });
+    await post('/chat', { spot: status, text: 'Widen this' });
+    expect(threads()).toHaveLength(1);
+    const text = await hook('a');
+    expect(text).toMatch(
+      /^Chat 1 in DBdialog: schema\.sql line \d+ \(column status of table loans/,
+    );
+    expect(text).toContain('User: What is missing?\nUser: Widen this');
+    expect(text).toContain('reply 1 "…"');
+    // The agent is done with a message; only the user ends the chat.
+    await commentsCommand(path, ['resolve', '1', 'Widened'], false);
+    expect(threads()[0]).toMatchObject({ closed: null, messages: [{}, {}, { text: 'Widened' }] });
+    await post('/resolve', { id: 1 });
+    await post('/chat', { spot: status, text: 'Another matter' });
+    expect(threads().map((x) => x.closed)).toEqual(['resolved', null]);
+    expect((await post('/chat', { text: 'x' })).status).toBe(422);
+  });
+
   it('keeps a note that is not sent from the agent', async () => {
     await post('', { spot: status, text: 'private', send: false });
     expect(await hook('a')).toBe('');

@@ -171,7 +171,7 @@ export interface Pins {
 export function pinsOf(tables: ViewTable[], threads: ViewThread[]): Pins {
   const pins: Pins = { boxes: {}, lines: new Map(), loose: [] };
   for (const x of threads) {
-    if (x.closed) continue;
+    if (x.closed || x.chat) continue;
     const [thing] = x.spot.things;
     if (x.spot.things.length > 1 || (!thing && x.spot.place)) {
       pins.loose.push(add(undefined, x, x.spot));

@@ -13,7 +13,15 @@ import {
   TableIcon,
   XIcon,
 } from '@primer/octicons-react';
-import { AnchoredOverlay, Button, Flash, IconButton, Select, useConfirm } from '@primer/react';
+import {
+  AnchoredOverlay,
+  Button,
+  Flash,
+  IconButton,
+  SegmentedControl,
+  Select,
+  useConfirm,
+} from '@primer/react';
 import {
   Background,
   BackgroundVariant,
@@ -24,6 +32,7 @@ import {
   type OnNodeDrag,
   ReactFlow,
   ReactFlowProvider,
+  SelectionMode,
   useNodesState,
   useReactFlow,
 } from '@xyflow/react';
@@ -49,10 +58,19 @@ import {
   talk,
   useServerState,
 } from './api';
+import { Chat } from './comments/Chat';
 import { CommentMode } from './comments/CommentMode';
 import { type Mode, ModeMenu, ReadOnly, storedMode, storeMode } from './comments/mode';
 import { LoosePins } from './comments/Pins';
-import { columnThing, on, pinsOf, spotText, tableThing, threadsAt } from './comments/spots';
+import {
+  columnThing,
+  fkThing,
+  on,
+  pinsOf,
+  spotText,
+  tableThing,
+  threadsAt,
+} from './comments/spots';
 import { TalkCard, type ThreadActions, ThreadList } from './comments/Threads';
 import { elementsOf, mark, markQuotes } from './comments/targets';
 import { BoxMenu, type MenuTarget } from './diagram/BoxMenu';
@@ -181,6 +199,10 @@ function Diagram() {
   }, [uiLang]);
   const [selected, setSelected] = useState<string | null>(null);
   const [chosen, setChosen] = useState<string | null>(null);
+  /** Several tables, framed with Shift and a drag; only while none is chosen by itself. */
+  const [group, setGroup] = useState<string[]>([]);
+  /** While they are being framed, the diagram itself keeps what is in the frame. */
+  const framing = useRef(false);
   const [focusFk, setFocusFk] = useState<{ table: string; fkId: string } | null>(null);
   const [hover, setHover] = useState<Hover>(null);
   const [connecting, setConnecting] = useState(false);
@@ -220,6 +242,7 @@ function Diagram() {
   const [helpOpen, setHelpOpen] = useState(false);
   const [sidebarWidth, setSidebarWidth] = useState(storedSidebarWidth);
   const [sidebarOpen, setSidebarOpen] = useState(storedSidebarOpen);
+  const [tab, setTab] = useState<'details' | 'chat'>('details');
   const setSidebar = useCallback((open: boolean) => {
     setSidebarOpen(open);
     try {
@@ -322,6 +345,10 @@ function Diagram() {
     () => threads.filter((x) => card?.ids.includes(x.id)),
     [card, threads],
   );
+  const chat = threads.findLast((x) => x.chat && !x.closed) ?? null;
+  const chatShown = tab === 'chat' && sidebarOpen;
+  const chatShownRef = useRef(chatShown);
+  chatShownRef.current = chatShown;
   const pins = useMemo(() => pinsOf(tables, viewing ? [] : threads), [tables, threads, viewing]);
   const threadActions = useMemo<ThreadActions>(() => {
     const took = (r: OpResult) => {
@@ -337,6 +364,7 @@ function Diagram() {
     return {
       create: async (spot, text, send) => written(await talk.create(spot, text, send)),
       reply: async (id, text, send) => written(await talk.reply(id, text, send)),
+      chat: (spot) => async (text) => took(await talk.chat(spot, text)),
       resolve: async (id) => took(await talk.resolve(id)),
       apply: async (id) => took(await talk.apply(id)),
       clear: async () => took(await talk.clear()),
@@ -360,8 +388,10 @@ function Diagram() {
     heard.current = Math.max(before ?? 0, last?.m.at ?? 0);
     if (before === null || !last || last.m.at <= before) return;
     if (modeRef.current === 'view' || onCard.current.includes(last.x.id)) return;
+    if (last.x.chat && chatShownRef.current) return;
+    const spot = last.x.chat ? t('chat.title') : spotText(last.x.spot);
     setToast({
-      text: t('talk.said', { spot: spotText(last.x.spot), text: last.m.text }),
+      text: t('talk.said', { spot, text: last.m.text }),
       tone: 'info',
     });
   }, [state, threads]);
@@ -577,7 +607,11 @@ function Diagram() {
                 picking?.table === x.name ? { kind: picking.kind, columns: picking.columns } : null,
               chosen: selected === x.name ? chosen : null,
             },
-            selected: x.name === selected,
+            selected: framing.current
+              ? (prevById.get(x.name)?.selected ?? false)
+              : selected
+                ? x.name === selected
+                : group.includes(x.name),
           }) as TableNodeType,
       );
       if (newTableAt) {
@@ -598,6 +632,7 @@ function Diagram() {
     tables,
     colors,
     selected,
+    group,
     chosen,
     pointed,
     hover,
@@ -1008,6 +1043,7 @@ function Diagram() {
   const select = useCallback((name: string | null, column: string | null = null) => {
     setSelected(name);
     setChosen(column);
+    setGroup([]);
     setFocusFk(null);
   }, []);
   const onNodeClick: NodeMouseHandler<AnyNode> = useCallback(
@@ -1152,7 +1188,14 @@ function Diagram() {
   const selectedTable = tables.find((x) => x.name === selected) ?? null;
   const problemCount = state.schema.diagnostics.filter((d) => d.severity !== 'info').length;
   const errorCount = state.schema.diagnostics.filter((d) => d.severity === 'error').length;
-  const openCount = threads.filter((x) => !x.closed).length;
+  const openCount = threads.filter((x) => !x.closed && !x.chat).length;
+  const chosenFk = selectedTable?.foreignKeys.find((f) => f.id === selectedFk);
+  /** What a message in the chat is about. */
+  const chatSpot = !selectedTable
+    ? on(...tables.filter((x) => group.includes(x.name)).map((x) => tableThing(x.name)))
+    : chosenFk
+      ? on(fkThing(selectedTable.name, chosenFk))
+      : on(chosen ? columnThing(selectedTable.name, chosen) : tableThing(selectedTable.name));
   const fileName = state.schema.file.split(/[\\/]/).pop();
 
   return (
@@ -1179,7 +1222,10 @@ function Diagram() {
               variant="invisible"
               className={`problems${errorCount > 0 ? ' has-errors' : problemCount > 0 ? ' has-warnings' : ''}`}
               leadingVisual={problemCount > 0 ? AlertIcon : CheckCircleIcon}
-              onClick={() => select(null)}
+              onClick={() => {
+                select(null);
+                setTab('details');
+              }}
             >
               {t('toolbar.problems', { n: problemCount })}
             </Button>
@@ -1190,6 +1236,7 @@ function Diagram() {
                 leadingVisual={CommentDiscussionIcon}
                 onClick={() => {
                   select(null);
+                  setTab('details');
                   setSidebar(true);
                   setTimeout(() =>
                     document.querySelector('[data-section="talk"]')?.scrollIntoView(),
@@ -1266,7 +1313,7 @@ function Diagram() {
         <main ref={main} className={`main${commenting ? ' is-commenting' : ''}`}>
           <div
             ref={canvas}
-            className={`canvas${connecting ? ' is-connecting' : ''}${viewing || commenting ? ' is-view' : ''}`}
+            className={`canvas${connecting ? ' is-connecting' : ''}${viewing || commenting ? ' is-view' : ''}${group.length > 1 && !selected ? ' has-group' : ''}`}
           >
             <Markers />
             <ReactFlow
@@ -1281,6 +1328,19 @@ function Diagram() {
               onNodeClick={onNodeClick}
               onEdgeClick={onEdgeClick}
               onPaneClick={() => select(null)}
+              onSelectionStart={() => {
+                framing.current = true;
+                select(null);
+              }}
+              onSelectionEnd={() => {
+                // The last move of the frame is still on its way to the boxes.
+                setTimeout(() => {
+                  framing.current = false;
+                  const framed = flow.getNodes().filter((n) => n.type === 'table' && n.selected);
+                  if (framed.length === 1) select(framed[0]?.id ?? null);
+                  else setGroup(framed.map((n) => n.id));
+                });
+              }}
               onNodeDragStop={onNodeDragStop}
               onNodeMouseEnter={(_e, n) =>
                 n.type === 'table' && !commenting && setHover({ kind: 'table', name: n.id })
@@ -1301,6 +1361,7 @@ function Diagram() {
               panOnScroll
               panOnScrollSpeed={1}
               snapToGrid
+              selectionMode={SelectionMode.Partial}
               snapGrid={[GRID, GRID]}
               deleteKeyCode={null}
               minZoom={0.1}
@@ -1354,7 +1415,33 @@ function Diagram() {
                 }
               }}
             />
-            <div className="panel-scroll">
+            {!viewing && (
+              <div className="panel-tabs">
+                <SegmentedControl
+                  aria-label={t('chat.title')}
+                  size="small"
+                  fullWidth
+                  onChange={(i) => setTab(i === 1 ? 'chat' : 'details')}
+                >
+                  <SegmentedControl.Button selected={tab === 'details'}>
+                    {t('chat.details')}
+                  </SegmentedControl.Button>
+                  <SegmentedControl.Button selected={tab === 'chat'}>
+                    {t('chat.title')}
+                  </SegmentedControl.Button>
+                </SegmentedControl>
+              </div>
+            )}
+            {tab === 'chat' && !viewing && (
+              <Chat
+                chat={chat}
+                spot={chatSpot}
+                onSend={threadActions.chat(chatSpot)}
+                onUnchoose={() => select(null)}
+                onNew={() => chat && threadActions.resolve(chat.id)}
+              />
+            )}
+            <div className="panel-scroll" hidden={tab === 'chat' && !viewing}>
               <ReadOnly value={viewing}>
                 {selectedTable ? (
                   <TablePanel
@@ -1426,6 +1513,7 @@ function Diagram() {
           addColumn={actions.openColumnDraft}
           details={(table, column) => {
             select(table, column);
+            setTab('details');
             // Asked for the details: the sidebar is where they are.
             setSidebar(true);
           }}

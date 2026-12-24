@@ -94,6 +94,27 @@ export class ThreadStore {
     this.say(t, by, text, send);
   }
 
+  /** A message of the user in the chat, which starts with the first one. */
+  chat(spot: ThreadSpot, text: string): void {
+    this.reload();
+    let t = this.threads.findLast((x) => x.chat && !x.closed);
+    if (!t) {
+      const id = this.next++;
+      t = { id, chat: true, spot, messages: [], ops: null, closed: null, record: null };
+      this.threads.push(t);
+    }
+    t.spot = spot;
+    t.messages.push({
+      by: 'user',
+      text,
+      at: Date.now(),
+      send: true,
+      delivered: false,
+      about: spot,
+    });
+    this.write();
+  }
+
   /** Adds a message. A word from the user opens a resolved comment again. */
   say(t: Thread, by: Author, text: string, send: boolean): void {
     t.messages.push({ by, text, at: Date.now(), send, delivered: false });
