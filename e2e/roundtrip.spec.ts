@@ -165,6 +165,83 @@ test('while a line is drawn, it says which foreign key it will write', async ({ 
   expect(read()).toBe(before);
 });
 
+test('what MySQL refuses cannot be chosen, and the reason is there', async ({ page }) => {
+  const before = read();
+  const says = page.locator('.line-preview');
+  const row = (table: string, column: string) =>
+    node(page, table).locator(`.trow[data-column="${column}"]`);
+  const to = async (on: Locator) => page.mouse.move(...(await middle(on)), { steps: 4 });
+  const draw = async (table: string, handle: string) => {
+    const dot = node(page, table).locator(`[data-handleid="${handle}"]`);
+    await dot.hover();
+    await page.mouse.down();
+    const [x, y] = await middle(dot);
+    await page.mouse.move(x + 20, y + 4);
+  };
+  // A line from a VARCHAR: no number can be its other end.
+  await draw('loans', 'r:status');
+  await expect(row('members', 'ID')).toHaveClass(/is-out/);
+  await expect(row('delivery_methods', 'kind')).not.toHaveClass(/is-out/);
+  await to(row('members', 'ID'));
+  await expect(says).toHaveText('VARCHAR(6) and BIGINT UNSIGNED cannot be joined');
+  await page.mouse.up();
+  await expect(page.getByRole('alert')).toContainText(
+    'MySQL refuses this foreign key (error 3780)',
+  );
+  await expect(row('members', 'ID')).not.toHaveClass(/is-out/);
+  // There is no other DECIMAL.
+  await draw('loans', 'r:fee');
+  await expect(says).toHaveText('No column can be joined to this one');
+  await page.mouse.up();
+  // From a number: to a key only.
+  await draw('loan_files', 'l:loan_id');
+  await expect(row('members', 'ID')).not.toHaveClass(/is-out/);
+  await expect(row('loans', 'address_id')).toHaveClass(/is-out/);
+  await to(row('loans', 'address_id'));
+  await expect(says).toHaveText('address_id of loans is neither a primary key nor UNIQUE');
+  await page.mouse.up();
+  expect(read()).toBe(before);
+
+  // In the menu of a row, and in the sidebar.
+  await row('members', 'name').click({ button: 'right' });
+  const auto = page.getByRole('menuitemcheckbox', { name: 'AUTO_INCREMENT' });
+  await expect(auto).toHaveAttribute('aria-disabled', 'true');
+  await expect(page.getByRole('menuitemcheckbox', { name: 'UNIQUE' })).not.toHaveAttribute(
+    'aria-disabled',
+    'true',
+  );
+  await page.keyboard.press('Escape');
+  await row('members', 'ID').click({ button: 'right' });
+  await expect(page.getByRole('menuitemcheckbox', { name: 'Primary key' })).toHaveAttribute(
+    'aria-disabled',
+    'true',
+  );
+  await page.keyboard.press('Escape');
+  const actions = page.locator('#dbdialog-panel').getByLabel('ON DELETE').first();
+  const off = actions.locator('option:disabled');
+  await expect(off).toHaveText(['SET NULL (the column is NOT NULL)']);
+});
+
+test('joined columns change their type together, and a type MySQL lacks is refused', async ({
+  page,
+}) => {
+  const before = read();
+  const type = node(page, 'member_addresses').locator('.trow[data-column="ID"] .cell-type');
+  const write = async (text: string) => {
+    await type.dblclick();
+    await page.locator('.cell-input').fill(text);
+    await page.keyboard.press('Enter');
+  };
+  await write('NUMBER');
+  await expect(page.getByRole('alert')).toContainText('MySQL has no type NUMBER');
+  expect(read()).toBe(before);
+  await write('INT UNSIGNED');
+  await expect(page.getByRole('status')).toContainText('the 2 columns that are joined');
+  await expect.poll(read).toContain('address_id         INT UNSIGNED NULL');
+  await page.keyboard.press('Control+z');
+  await expect.poll(read).toBe(before);
+});
+
 /** A point of the diagram with no box, no line and no bar on it. */
 const emptyPlace = (page: Page) =>
   page.locator('.canvas').evaluate((canvas) => {

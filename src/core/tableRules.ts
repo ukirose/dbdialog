@@ -4,7 +4,16 @@
 // refused-cases.ts).
 
 import { isTrivia, lex } from './lexer';
-import type { CheckDef, ColumnDef, Diagnostic, KeyDef, Schema, Span, TableDef } from './model';
+import type {
+  CheckDef,
+  ColumnDef,
+  Diagnostic,
+  ForeignKeyDef,
+  KeyDef,
+  Schema,
+  Span,
+  TableDef,
+} from './model';
 import { unquoteIdent } from './sqltext';
 import { isType, typeInfo } from './types';
 
@@ -26,6 +35,15 @@ function engine(schema: Schema, t: TableDef): string {
   return lower(/(\w+)['"`]?\s*$/.exec(text)?.[1] ?? 'innodb');
 }
 
+function columnsOf(t: TableDef) {
+  const inPrimary = new Set((t.primaryKey?.columns.parts ?? []).map((p) => lower(p.column ?? '')));
+  return {
+    column: (name: string | null) =>
+      t.columns.find((c) => name !== null && lower(c.name) === lower(name)),
+    notNull: (c: ColumnDef) => c.nullable?.value === false || inPrimary.has(lower(c.name)),
+  };
+}
+
 export function tableRules(schema: Schema, t: TableDef): Diagnostic[] {
   const out: Diagnostic[] = [];
   const push = (code: string, params: Record<string, string>, span: Span) =>
@@ -40,10 +58,7 @@ export function tableRules(schema: Schema, t: TableDef): Diagnostic[] {
   const keys = [...(t.primaryKey ? [t.primaryKey] : []), ...t.keys];
   const btree = keys.filter((k) => k.kind !== 'fulltext' && k.kind !== 'spatial');
   const first = new Set(btree.map((k) => lower(k.columns.parts[0]?.column ?? '')));
-  const inPrimary = new Set((t.primaryKey?.columns.parts ?? []).map((p) => lower(p.column ?? '')));
-  const column = (name: string | null) =>
-    t.columns.find((c) => name !== null && lower(c.name) === lower(name));
-  const notNull = (c: ColumnDef) => c.nullable?.value === false || inPrimary.has(lower(c.name));
+  const { column, notNull } = columnsOf(t);
   const numbered = t.columns.filter((c) => c.autoIncrement);
 
   for (const c of t.columns) {
@@ -77,31 +92,45 @@ export function tableRules(schema: Schema, t: TableDef): Diagnostic[] {
 
   for (const k of btree) keyRules(k, column, push);
 
-  for (const fk of t.foreignKeys) {
-    if (fk.origin !== 'table') continue;
-    const { onDelete, onUpdate } = fk.ref;
-    const parts = fk.columns.parts.flatMap((p) => column(p.column) ?? []);
-    // Error 1830.
-    if (onDelete === 'SET NULL' || onUpdate === 'SET NULL') {
-      const c = parts.find(notNull);
-      if (c)
-        push(
-          'fk-set-null',
-          { column: c.name, action: onDelete === 'SET NULL' ? 'ON DELETE' : 'ON UPDATE' },
-          fk.span,
-        );
-    }
-    // Error 3823: a CHECK does not see what these actions write.
-    const action =
-      onDelete === 'SET NULL'
-        ? 'ON DELETE SET NULL'
-        : onUpdate === 'SET NULL' || onUpdate === 'CASCADE'
-          ? `ON UPDATE ${onUpdate}`
-          : null;
-    const checked =
-      action && parts.find((c) => t.checks.some((x) => mentions(schema, x).has(lower(c.name))));
-    if (checked) push('fk-action-check', { column: checked.name, action }, fk.span);
+  for (const fk of t.foreignKeys)
+    if (fk.origin === 'table') out.push(...actionRules(schema, t, fk));
+  return out;
+}
+
+/** What the columns of a foreign key keep its ON DELETE and ON UPDATE from doing. */
+export function actionRules(schema: Schema, t: TableDef, fk: ForeignKeyDef): Diagnostic[] {
+  const out: Diagnostic[] = [];
+  const push = (code: string, params: Record<string, string>, span: Span) =>
+    out.push({
+      severity: 'error',
+      code,
+      params: { table: t.name, ...params },
+      span,
+      table: t.name,
+    });
+  const { column, notNull } = columnsOf(t);
+  const { onDelete, onUpdate } = fk.ref;
+  const parts = fk.columns.parts.flatMap((p) => column(p.column) ?? []);
+  // Error 1830.
+  if (onDelete === 'SET NULL' || onUpdate === 'SET NULL') {
+    const c = parts.find(notNull);
+    if (c)
+      push(
+        'fk-set-null',
+        { column: c.name, action: onDelete === 'SET NULL' ? 'ON DELETE' : 'ON UPDATE' },
+        fk.span,
+      );
   }
+  // Error 3823: a CHECK does not see what these actions write.
+  const action =
+    onDelete === 'SET NULL'
+      ? 'ON DELETE SET NULL'
+      : onUpdate === 'SET NULL' || onUpdate === 'CASCADE'
+        ? `ON UPDATE ${onUpdate}`
+        : null;
+  const checked =
+    action && parts.find((c) => t.checks.some((x) => mentions(schema, x).has(lower(c.name))));
+  if (checked) push('fk-action-check', { column: checked.name, action }, fk.span);
   return out;
 }
 

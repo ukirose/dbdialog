@@ -114,6 +114,8 @@ export function ActionSelect(props: {
   value: RefAction | null;
   onChange: (v: RefAction | null) => void;
   label: string;
+  /** Why MySQL would refuse an action, in short; null: it takes it. */
+  refuses: (a: RefAction) => string | null;
 }) {
   const readOnly = useContext(ReadOnly);
   return (
@@ -127,11 +129,14 @@ export function ActionSelect(props: {
         onChange={(e) => props.onChange((e.target.value || null) as RefAction | null)}
       >
         <Select.Option value="">{t('fk.none')}</Select.Option>
-        {ACTIONS.map((a) => (
-          <Select.Option key={a} value={a}>
-            {a}
-          </Select.Option>
-        ))}
+        {ACTIONS.map((a) => {
+          const no = a === props.value ? null : props.refuses(a);
+          return (
+            <Select.Option key={a} value={a} disabled={no !== null}>
+              {no ? `${a} (${no})` : a}
+            </Select.Option>
+          );
+        })}
       </Select>
     </label>
   );

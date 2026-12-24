@@ -22,6 +22,8 @@ export function PairsEditor(props: {
   onSave: () => void;
   onCancel: () => void;
   dirty: boolean;
+  /** Why MySQL would refuse these columns. */
+  problem: string | null;
 }) {
   const d = props.value;
   const table = props.tables.find((x) => x.name === d.table);
@@ -110,11 +112,12 @@ export function PairsEditor(props: {
           {t('fk.addPair')}
         </Button>
       </div>
+      {props.problem && <p className="hint">{props.problem}</p>}
       <div className="actions">
         <Button
           size="small"
           variant="primary"
-          disabled={!props.dirty || !draftIsComplete(d)}
+          disabled={!props.dirty || !draftIsComplete(d) || props.problem !== null}
           onClick={props.onSave}
         >
           {t('fk.save')}
