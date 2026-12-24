@@ -390,7 +390,7 @@ function Diagram() {
     const saved = await saveLayout(places, lines);
     if (saved) setState(saved);
   };
-  const history = useHistory(async (step) => {
+  const [history, can] = useHistory(async (step) => {
     if (step.kind === 'layout') {
       const back: Step = {
         kind: 'layout',
@@ -1718,6 +1718,8 @@ function Diagram() {
               showComments={showComments}
               onToggleComments={() => setShowComments((v) => !v)}
               onFit={showAll}
+              history={viewing ? null : history}
+              can={can}
               onRelayout={viewing ? null : relayout}
               notation={notation}
               onNotation={changeNotation}
@@ -1859,6 +1861,7 @@ function Diagram() {
             goTo={goTo}
             addTable={addTable}
             history={history}
+            can={can}
             showAll={showAll}
             relayout={relayout}
           />

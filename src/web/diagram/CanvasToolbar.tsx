@@ -1,6 +1,8 @@
 import {
   NoteIcon,
+  RedoIcon,
   ScreenFullIcon,
+  UndoIcon,
   WorkflowIcon,
   ZoomInIcon,
   ZoomOutIcon,
@@ -8,6 +10,7 @@ import {
 import { Button, IconButton, SegmentedControl } from '@primer/react';
 import { useReactFlow, useStore } from '@xyflow/react';
 import type { Notation } from '../../core/view';
+import type { CanStep, History } from '../history';
 import { t } from '../i18n';
 
 const NOTATIONS: { value: Notation; label: string }[] = [
@@ -15,7 +18,7 @@ const NOTATIONS: { value: Notation; label: string }[] = [
   { value: 'idef1x', label: 'IDEF1X' },
 ];
 
-/** The floating bar at the bottom of the canvas: zoom, fit, automatic layout, descriptions, notation. */
+/** The floating bar at the bottom of the canvas: undo, zoom, fit, automatic layout, descriptions, notation. */
 export function CanvasToolbar(props: {
   showComments: boolean;
   onToggleComments: () => void;
@@ -24,14 +27,41 @@ export function CanvasToolbar(props: {
   onRelayout: (() => void) | null;
   notation: Notation;
   onNotation: (notation: Notation) => void;
+  /** Null in the view mode: there is nothing to take back. */
+  history: History | null;
+  can: CanStep;
 }) {
   const flow = useReactFlow();
   const zoom = useStore((s) => s.transform[2]);
   return (
     <div className="canvas-toolbar" role="toolbar" aria-label={t('toolbar.view')}>
+      {props.history && (
+        <>
+          <IconButton
+            icon={UndoIcon}
+            aria-label={t('common.undo')}
+            keybindingHint="Mod+z"
+            size="small"
+            variant="invisible"
+            disabled={!props.can.undo}
+            onClick={() => props.history?.undo()}
+          />
+          <IconButton
+            icon={RedoIcon}
+            aria-label={t('common.redo')}
+            keybindingHint="Mod+Shift+z"
+            size="small"
+            variant="invisible"
+            disabled={!props.can.redo}
+            onClick={() => props.history?.redo()}
+          />
+          <span className="canvas-toolbar-sep" aria-hidden="true" />
+        </>
+      )}
       <IconButton
         icon={ZoomOutIcon}
         aria-label={t('toolbar.zoomOut')}
+        keybindingHint="Mod+-"
         size="small"
         variant="invisible"
         onClick={() => flow.zoomOut({ duration: 150 })}
@@ -48,6 +78,7 @@ export function CanvasToolbar(props: {
       <IconButton
         icon={ZoomInIcon}
         aria-label={t('toolbar.zoomIn')}
+        keybindingHint="Mod+Plus"
         size="small"
         variant="invisible"
         onClick={() => flow.zoomIn({ duration: 150 })}

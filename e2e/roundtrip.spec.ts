@@ -1193,6 +1193,16 @@ test('Ctrl+Z takes back edits, deletions and moves, and Shift does them again', 
   await expect(node(page, 'loan_files')).toHaveCount(0);
   await page.getByRole('status').getByRole('button', { name: 'Undo' }).click();
   await expect(node(page, 'loan_files')).toBeVisible();
+  // The buttons of the bar go back and forth too.
+  const bar = page.getByRole('toolbar', { name: 'View' });
+  const back = bar.getByRole('button', { name: 'Undo' });
+  const forth = bar.getByRole('button', { name: 'Redo' });
+  await back.click();
+  await expect.poll(read).toBe(before);
+  await expect(back).toBeDisabled();
+  await forth.click();
+  await expect.poll(read).toContain('DECIMAL(9,2)');
+  await expect(back).toBeEnabled();
   await undo();
   await expect.poll(read).toBe(before);
   await page.keyboard.press('Control+Shift+z');
