@@ -58,17 +58,24 @@ interface Rect {
 }
 
 type Spot = { x: number; y: number; angle: number };
+/** `room`: how far the path runs straight on, at least, on both sides of the point. */
+type OnPath = Spot & { room: number };
+
+/** An arrow on a shorter piece, such as the step between two rows, would point sideways. */
+const ARROW_ROOM = 10;
 
 /**
  * The point nearest the middle of the path that no box covers (boxes are drawn
  * over the lines), with the angle of the path there: where the arrow of a line
- * can be seen. `margin` keeps it clear of the box borders. The middle itself
+ * can be seen: on a straight piece, if there is one. `margin` keeps it clear of the box borders. The middle itself
  * when every point is covered.
  */
 export function visiblePoint(d: string, boxes: Rect[], margin = 6): Spot | null {
   const spots = fromMiddle(d);
   const half = { x: margin, y: margin };
-  return spots.find((p) => overlap(p, boxes, half) === 0) ?? spots[0] ?? null;
+  const clear = spots.filter((p) => overlap(p, boxes, half) === 0);
+  const best = clear.find((p) => p.room >= ARROW_ROOM) ?? clear[0] ?? spots[0];
+  return best ? { x: best.x, y: best.y, angle: best.angle } : null;
 }
 
 /**
@@ -104,7 +111,7 @@ function overlap(p: { x: number; y: number }, boxes: Rect[], half: { x: number; 
 }
 
 /** Points every 4 px along the path, from the middle outwards, both ways. */
-function fromMiddle(d: string): Spot[] {
+function fromMiddle(d: string): OnPath[] {
   const pts = sample(d);
   const lens = [0];
   for (let k = 1; k < pts.length; k++) {
@@ -113,7 +120,7 @@ function fromMiddle(d: string): Spot[] {
   }
   const total = lens[lens.length - 1] ?? 0;
   if (total === 0) return [];
-  const at = (s: number): Spot => {
+  const at = (s: number): OnPath => {
     let k = 1;
     // The first segment of some length that reaches s.
     while (k < pts.length - 1 && ((lens[k] as number) < s || lens[k] === lens[k - 1])) k++;
@@ -124,9 +131,10 @@ function fromMiddle(d: string): Spot[] {
       x: a[0] + (b[0] - a[0]) * f,
       y: a[1] + (b[1] - a[1]) * f,
       angle: (Math.atan2(b[1] - a[1], b[0] - a[0]) * 180) / Math.PI,
+      room: Math.min(f, 1 - f) * len,
     };
   };
-  const out: Spot[] = [];
+  const out: OnPath[] = [];
   for (let off = 0; off <= total / 2; off += 4) {
     for (const s of off === 0 ? [total / 2] : [total / 2 - off, total / 2 + off]) out.push(at(s));
   }

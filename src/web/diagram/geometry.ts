@@ -7,7 +7,14 @@ import type { Position, ViewColumn, ViewKey, ViewTable } from '../../core/view';
 
 export const HEADER_H = 35;
 export const COMMENT_H = 16;
-export const ROW_H = 26;
+export const ROW_H = 24;
+/**
+ * Boxes and lines move in steps of this. Every row's middle is a multiple of it
+ * below the top of its box (48, or 64 with one line of description, then every
+ * 24; see .thead and .trow), so any two rows can be brought to one height.
+ */
+export const GRID = 8;
+export const toGrid = (n: number) => Math.round(n / GRID) * GRID;
 const KEY_H = 23;
 
 /**

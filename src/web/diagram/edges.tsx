@@ -12,7 +12,7 @@ import { about, fkThing, type Pin } from '../comments/spots';
 import { t } from '../i18n';
 import { fkColor, fkKey } from './colors';
 import { routeKey } from './elkLayout';
-import { rowCenter } from './geometry';
+import { rowCenter, toGrid } from './geometry';
 import { markerId } from './Markers';
 import { labelPoint, routedPath, visiblePoint } from './pathMid';
 import { textWidth } from './TableNode';
@@ -74,9 +74,9 @@ export interface Emphasis {
   flow: Set<string> | null;
 }
 
-/** Whether a box is where it was when a route was computed (positions are whole pixels). */
+/** Whether a box is where it was when a route was computed; boxes are shown on the grid. */
 const stayed = (box: Box | undefined, at: [number, number]) =>
-  box !== undefined && Math.abs(box.x - at[0]) < 0.5 && Math.abs(box.y - at[1]) < 0.5;
+  box !== undefined && toGrid(at[0]) === box.x && toGrid(at[1]) === box.y;
 
 const LANE_GAP = 8;
 /** How far a column's loop to itself reaches out of its box (its curve's control points). */
@@ -177,7 +177,7 @@ export function buildEdges(
               shift: 0,
               outset: 24,
               active,
-              route: route?.points ?? null,
+              route: route?.points.map(([x, y]) => [toGrid(x), toGrid(y)]) ?? null,
               selfPair: self && col === refCol,
               labeled: false,
               pin: null,
@@ -376,7 +376,7 @@ export function FkEdge(props: EdgeProps<FkEdgeType>) {
     targetPosition: props.targetPosition,
     borderRadius: 8,
     offset: facing ? 20 : d.outset,
-    centerX: facing ? (props.sourceX + props.targetX) / 2 + d.shift : undefined,
+    centerX: facing ? toGrid((props.sourceX + props.targetX) / 2 + d.shift) : undefined,
   });
   return <Line id={props.id} path={path} d={d} start={start} end={end} />;
 }

@@ -793,6 +793,54 @@ test('words selected in the SQL of a table are commented on as they are', async 
   await clearThreads(page);
 });
 
+test('boxes move on a grid, and rows brought to one height are joined by a straight line', async ({
+  page,
+}) => {
+  const place = (name: string) =>
+    node(page, name).evaluate((el) => {
+      const { e, f } = new DOMMatrix((el as HTMLElement).style.transform);
+      return [e, f];
+    });
+  const middles = await page
+    .locator('.trow[data-column]')
+    .evaluateAll((els) =>
+      (els as HTMLElement[]).map((el) => (1 + el.offsetTop + el.offsetHeight / 2) % 8),
+    );
+  expect(new Set(middles)).toEqual(new Set([0]));
+  const height = async (name: string, column: string) =>
+    (await middle(node(page, name).locator(`.trow[data-column="${column}"]`)))[1];
+  // Off by a pixel or two, as by hand.
+  const by = (await height('tenants', 'ID')) - (await height('members', 'tenant_id'));
+  const [x, y] = await middle(node(page, 'members').locator('.thead-name'));
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x, y + 2); // starts the drag
+  await page.mouse.move(x, y + by + 2, { steps: 5 });
+  await page.mouse.up();
+  for (const name of ['tenants', 'members', 'loans'])
+    for (const at of await place(name)) expect(Math.abs(at % 8)).toBe(0);
+  expect(await height('members', 'tenant_id')).toBeCloseTo(await height('tenants', 'ID'), 0);
+  const path = page.locator('[data-testid^="rf__edge-members"] .react-flow__edge-path').first();
+  expect(await path.evaluate((el) => (el as SVGPathElement).getBBox().height)).toBeLessThan(1);
+});
+
+test('scrolling moves the diagram, also while commenting; with Ctrl it zooms', async ({ page }) => {
+  const view = () =>
+    page.locator('.react-flow__viewport').evaluate((el) => {
+      const m = new DOMMatrix(getComputedStyle(el).transform);
+      return { y: Math.round(m.f), zoom: m.a };
+    });
+  await page.mouse.move(800, 500);
+  const before = await view();
+  await page.keyboard.press('c');
+  await page.mouse.wheel(0, 100);
+  await expect.poll(view).toEqual({ y: before.y - 100, zoom: before.zoom });
+  await page.keyboard.down('Control');
+  await page.mouse.wheel(0, -100);
+  await page.keyboard.up('Control');
+  await expect.poll(async () => (await view()).zoom).toBeGreaterThan(before.zoom);
+});
+
 test('the page fits a narrow window: nothing runs past it, or under the bar', async ({ page }) => {
   await clearThreads(page);
   await api(page, '/api/threads', { spot: { things: [], place: null }, text: 'x' });
