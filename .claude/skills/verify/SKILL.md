@@ -55,6 +55,8 @@ file while the page is open.
 ## Traps
 
 - Boxes are measured before they show. Wait for what you need, not for a time.
+- Fitting the view, zooming in to edit and adding a table move everything for a
+  moment. Wait until it is at rest before you aim, or the click misses.
 - The file is written after the page answers. Read it again until it has changed.
 - To time something, measure inside the page, from the event to the next frame.
 

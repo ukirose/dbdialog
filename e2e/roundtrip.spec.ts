@@ -48,6 +48,26 @@ const node = (page: Page, name: string) => page.locator(`.react-flow__node[data-
 const rowOf = (page: Page, table: string, column: string) =>
   node(page, table).locator(`.trow[data-column="${column}"]`);
 
+/**
+ * Waits until the view is at rest. Fitting it and zooming in to edit move it for
+ * a while, and a click meanwhile can miss: Playwright aims before it presses.
+ */
+const still = (page: Page) =>
+  page.locator('.react-flow__viewport').evaluate(
+    (el) =>
+      new Promise<void>((done) => {
+        let last = '';
+        let since = 0;
+        const look = (now: number) => {
+          if (el.style.transform !== last) since = now;
+          last = el.style.transform;
+          if (now - since > 250) done();
+          else requestAnimationFrame(look);
+        };
+        requestAnimationFrame(look);
+      }),
+  );
+
 /** Starts a foreign key at a column; the next click names its other end. */
 async function linkFrom(page: Page, table: string, column: string) {
   await rowOf(page, table, column).click({ button: 'right' });
@@ -132,7 +152,7 @@ test('one column of a composite key brings the others by name, and Undo takes it
   );
   await expect(page.locator('.react-flow__node')).toHaveCount(8);
   await page.getByRole('button', { name: 'Fit view' }).click();
-  await page.waitForTimeout(500);
+  await still(page);
   const before = read();
   // Backwards, from the referenced column: the direction is still right.
   await linkFrom(page, 'loans', 'ID');
@@ -335,9 +355,10 @@ test('a right-click opens the menu of what is under the pointer', async ({ page 
   await item('Add a table here').click();
   const added = page.locator('.tnode.is-new');
   await expect(added.getByRole('textbox', { name: 'Table name' })).toBeFocused();
+  await still(page);
   await added.getByRole('button', { name: 'Cancel' }).click();
   await page.keyboard.press('Shift+1'); // Adding had zoomed in.
-  await page.waitForTimeout(500);
+  await still(page);
 
   const [lx, ly] = await middle(page.locator('[data-testid^="rf__edge-loan_files"] path').first());
   await page.mouse.click(lx, ly, { button: 'right' });
@@ -712,12 +733,10 @@ test('the automatic layout routes every line around the boxes, and keeps it afte
 }) => {
   await page.getByRole('button', { name: 'Auto layout' }).click();
   await expect.poll(() => Object.keys(savedLayout().routes ?? {}).length).toBeGreaterThan(10);
-  await page.waitForTimeout(600);
-  expect(await linesBehindBoxes(page)).toEqual([]);
+  await expect.poll(() => linesBehindBoxes(page)).toEqual([]);
   await page.reload();
   await expect(page.locator('.app[data-fitted="true"]')).toBeVisible();
-  await page.waitForTimeout(300);
-  expect(await linesBehindBoxes(page)).toEqual([]);
+  await expect.poll(() => linesBehindBoxes(page)).toEqual([]);
 });
 
 /** How the first line of a foreign key of `child` is drawn: dashes, ends, and IDEF1X's "Z". */
@@ -1384,7 +1403,7 @@ test('Ctrl+Z takes back edits, deletions and moves, and Shift does them again', 
   await expect.poll(read).toBe(before);
 
   await page.getByRole('button', { name: 'Fit view' }).click(); // Editing had zoomed in.
-  await page.waitForTimeout(400);
+  await still(page);
   const box = node(page, 'members');
   const at = () => box.evaluate((el) => (el as HTMLElement).style.transform);
   const from = await at();
@@ -1591,7 +1610,7 @@ test('in the suggest mode an edit waits as a suggestion until it is applied', as
   await expect(row.locator('.cell-type')).toHaveText('VARCHAR(6)');
   // A foreign key is a suggestion too.
   await page.getByRole('button', { name: 'Fit view' }).click();
-  await page.waitForTimeout(500);
+  await still(page);
   await linkFrom(page, 'member_codes', 'tenant_id');
   await rowOf(page, 'tenants', 'ID').click();
   await expect(page.getByRole('button', { name: 'Discussion 2' })).toBeVisible();
