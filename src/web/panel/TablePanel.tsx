@@ -697,24 +697,25 @@ export function TablePanel(props: {
         </section>
       )}
 
-      <section className="section">
-        <h3 className="section-title">{t('table.foreignKeys')}</h3>
-        {table.foreignKeys.length === 0 && <p className="hint">{t('details.fkNone')}</p>}
-        {table.foreignKeys.map((fk) => (
-          <FkItem
-            key={`${fk.id}:${fk.text}`}
-            table={table}
-            tables={props.tables}
-            schema={props.schema}
-            fk={fk}
-            color={props.colors.get(fkKey(table.name, fk.id))}
-            run={run}
-            focused={props.focusFk === fk.id}
-            onFocus={() => props.onFocusFk(props.focusFk === fk.id ? null : fk.id)}
-            onHover={(on) => props.onHoverFk(on ? fk.id : null)}
-          />
-        ))}
-      </section>
+      {table.foreignKeys.length > 0 && (
+        <section className="section">
+          <h3 className="section-title">{t('table.foreignKeys')}</h3>
+          {table.foreignKeys.map((fk) => (
+            <FkItem
+              key={`${fk.id}:${fk.text}`}
+              table={table}
+              tables={props.tables}
+              schema={props.schema}
+              fk={fk}
+              color={props.colors.get(fkKey(table.name, fk.id))}
+              run={run}
+              focused={props.focusFk === fk.id}
+              onFocus={() => props.onFocusFk(props.focusFk === fk.id ? null : fk.id)}
+              onHover={(on) => props.onHoverFk(on ? fk.id : null)}
+            />
+          ))}
+        </section>
+      )}
 
       <section className="section">
         <h3 className="section-title">CHECK</h3>

@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { applyPossible, parseSchema, toView } from '../src/core/index';
 import { opsOf, referenceTo, singular } from '../src/web/newColumn';
+import { tablesWith } from '../src/web/possible';
 
 const tables = (sql: string) => toView(parseSchema(sql), '', 1).tables;
 const id = 'id INT PRIMARY KEY';
@@ -100,5 +101,31 @@ describe('referenceTo', () => {
     expect(make(sql, 'loans', 'books', 'isbn')?.new).toEqual(['book_isbn CHAR(13) NOT NULL']);
     expect(make(sql, 'loans', 'books', 'title')).toBeNull();
     expect(make(sql, 'loans', 'logs')).toBeNull();
+  });
+});
+
+describe('tablesWith', () => {
+  it('has the new column and its foreign key, and leaves the other tables as they are', () => {
+    const view = toView(
+      parseSchema(
+        `CREATE TABLE books (${id});
+CREATE TABLE loans (${id}, member_id INT, FOREIGN KEY (member_id) REFERENCES members (id));
+CREATE TABLE members (${id});`,
+      ),
+      '',
+      1,
+    );
+    const r = referenceTo(view.tables, 'loans', 'books', null);
+    const trial = tablesWith(view, r ? opsOf(r) : []);
+    expect(trial).toMatchObject({ table: 'loans', columns: ['book_id'], fkId: 'foreign:1' });
+    const [books, loans, members] = trial?.tables ?? [];
+    expect([books, members]).toEqual([view.tables[0], view.tables[2]]);
+    expect(loans?.columns.map((c) => c.name)).toEqual(['id', 'member_id', 'book_id']);
+    expect(loans?.foreignKeys.map((f) => f.refTable)).toEqual(['members', 'books']);
+    expect(loans?.foreignKeys[1]?.cardinality).toEqual({
+      child: 'zeroOrMany',
+      parent: 'one',
+      identifying: false,
+    });
   });
 });

@@ -3,10 +3,13 @@ import { parseSchema } from '../src/core/parser';
 import { toView, type ViewTable } from '../src/core/view';
 import { assignFkColors, fkKey } from '../src/web/diagram/colors';
 import { type Box, buildEdges, type Emphasis } from '../src/web/diagram/edges';
+import { toDot } from '../src/web/diagram/geometry';
+import { squarePath } from '../src/web/diagram/pathMid';
 import { searchSchema } from '../src/web/schemaSearch';
 import { fixture } from './helpers';
 
-const view = (name: string) => toView(parseSchema(fixture(name)), name, 1).tables;
+const parsed = (sql: string) => toView(parseSchema(sql), '', 1).tables;
+const view = (name: string) => parsed(fixture(name));
 const plain: Emphasis = {
   active: new Set(),
   raised: new Set(),
@@ -37,6 +40,31 @@ describe('foreign key colors', () => {
       }
     },
   );
+
+  it('stay as they are when another foreign key comes or goes', () => {
+    const child = (keys: string) =>
+      parsed(`CREATE TABLE a (id INT PRIMARY KEY);
+CREATE TABLE b (id INT PRIMARY KEY);
+CREATE TABLE first (id INT PRIMARY KEY, a_id INT, b_id INT${keys});
+CREATE TABLE last (a_id INT, b_id INT,
+  FOREIGN KEY (a_id) REFERENCES a (id), FOREIGN KEY (b_id) REFERENCES b (id));`);
+    const last = (colors: Map<string, number>) =>
+      ['foreign:0', 'foreign:1'].map((id) => colors.get(fkKey('last', id)));
+    const none = assignFkColors(child(''));
+    expect(last(none)).toEqual([0, 1]);
+    const both = child(
+      ', FOREIGN KEY (a_id) REFERENCES a (id), FOREIGN KEY (b_id) REFERENCES b (id)',
+    );
+    expect(last(assignFkColors(both))).not.toEqual([0, 1]); // Without the colors they had.
+    const colors = assignFkColors(both, undefined, none);
+    expect(last(colors)).toEqual([0, 1]);
+    // The first of a table goes: the second is not taken for it.
+    const second = colors.get(fkKey('first', 'foreign:1'));
+    const one = child(', FOREIGN KEY (b_id) REFERENCES b (id)');
+    const after = assignFkColors(one, undefined, colors);
+    expect(after.get(fkKey('first', 'foreign:0'))).toBe(second);
+    expect(last(after)).toEqual([0, 1]);
+  });
 });
 
 describe('lines', () => {
@@ -131,6 +159,18 @@ describe('lines', () => {
     const lit = buildEdges(tables, boxes, colors, { ...plain, spot: new Set([key]) });
     const dim = lit.filter((e) => e.className?.includes('is-dim'));
     expect(lit.length - dim.length).toBe(2);
+  });
+});
+
+describe('the line of a foreign key being made', () => {
+  it('goes from dot to dot of the background, which are 16 apart and begin at 8', () => {
+    expect([0, 15, 17, 31, 40, -3].map(toDot)).toEqual([8, 8, 24, 24, 40, -8]);
+  });
+
+  it('runs straight out, along and in, with round corners', () => {
+    expect(squarePath({ x: 0, y: 0 }, { x: 80, y: 48 }, 40)).toBe(
+      'M 0,0L 32,0Q 40,0 40,8L 40,40Q 40,48 48,48L 80,48',
+    );
   });
 });
 

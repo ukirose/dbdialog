@@ -26,7 +26,6 @@ import {
 import {
   Background,
   BackgroundVariant,
-  type Connection,
   ConnectionMode,
   type EdgeMouseHandler,
   type NodeMouseHandler,
@@ -98,7 +97,7 @@ import {
   rowCenter,
   toGrid,
 } from './diagram/geometry';
-import { columnAt, endAt, LinePreview } from './diagram/LinePreview';
+import { LinePreview, usePointer } from './diagram/LinePreview';
 import { Markers } from './diagram/Markers';
 import { NewTableNode, type NewTableNodeType } from './diagram/NewTableNode';
 import { OverviewMap } from './diagram/OverviewMap';
@@ -114,12 +113,14 @@ import { TypeOptions } from './panel/controls';
 import { Help, Overview } from './panel/Overview';
 import { TablePanel } from './panel/TablePanel';
 import {
+  addedTo,
   isKey,
   type JoinEnd,
   joinOf,
   possibleEnds,
   problemOf,
   sourceAround,
+  tablesWith,
   why,
 } from './possible';
 import { Search } from './Search';
@@ -151,7 +152,6 @@ interface Toast {
   action?: { label: string; run: () => void };
 }
 
-const NONE: Set<string> = new Set();
 const NO_SCHEMA: ViewSchema = {
   file: '',
   version: 0,
@@ -248,10 +248,16 @@ function Diagram() {
   const framing = useRef(false);
   const [focusFk, setFocusFk] = useState<{ table: string; fkId: string } | null>(null);
   const [hover, setHover] = useState<Hover>(null);
-  /** The column a line is being dragged from. */
-  const [dragging, setDragging] = useState<JoinEnd | null>(null);
-  /** What a foreign key is being made from by clicks: the next one names the other end. */
-  const [linking, setLinking] = useState<JoinEnd | null>(null);
+  /**
+   * A foreign key being made: what it starts from, and what the pointer is on;
+   * a click there writes it. `single`: with Alt, of that one column only.
+   */
+  const [linking, setLinking] = useState<{
+    from: JoinEnd;
+    to: JoinEnd | null;
+    single: boolean;
+    clicked?: boolean;
+  } | null>(null);
   const [editing, setEditing] = useState<{
     table: string;
     field: EditField;
@@ -268,7 +274,8 @@ function Diagram() {
   const [menu, setMenu] = useState<{ id: number; target: MenuTarget } | null>(null);
   const menuAnchor = useRef<HTMLElement | null>(null);
   /** Where the menu of a right-click opens. */
-  const pointer = useRef<HTMLSpanElement>(null);
+  const menuSpot = useRef<HTMLSpanElement>(null);
+  const pointer = usePointer();
   const [widths, setWidths] = useState<Record<string, number | null>>({});
   const [toast, setToast] = useState<Toast | null>(null);
   const [mode, setMode] = useState<Mode>(storedMode);
@@ -315,11 +322,28 @@ function Diagram() {
   const [localRoutes, setLocalRoutes] = useState<Record<string, LayoutRoute> | null>(null);
   /** Where tables written from the diagram go, until the server's layout has them. */
   const pendingPos = useRef<Record<string, Position>>({});
-  const altDown = useRef(false);
   const canvas = useRef<HTMLDivElement>(null);
   const main = useRef<HTMLElement>(null);
   const tables = useMemo(() => state?.schema.tables ?? [], [state]);
-  const colors = useMemo(() => assignFkColors(tables), [tables]);
+
+  // The foreign key that a click would make now, and the diagram with it.
+  const made = useMemo(
+    () =>
+      state && linking?.to ? joinOf(state.schema, linking.from, linking.to, linking.single) : null,
+    [state, linking],
+  );
+  // As text: from row to row of one table, it is often the same one.
+  const plan = made?.ok ? JSON.stringify(opsOf(made)) : null;
+  const trial = useMemo(
+    () => (state && plan ? tablesWith(state.schema, JSON.parse(plan)) : null),
+    [state, plan],
+  );
+  const shown = trial?.tables ?? tables;
+  const painted = useRef<Map<string, number>>(new Map());
+  const colors = useMemo(() => {
+    painted.current = assignFkColors(shown, undefined, painted.current);
+    return painted.current;
+  }, [shown]);
 
   useEffect(() => {
     if (state) document.title = `DBdialog — ${state.schema.file}`;
@@ -332,25 +356,8 @@ function Diagram() {
     if (focusFk && !has(focusFk.table)) setFocusFk(null);
     if (colDraft && !has(colDraft.table)) setColDraft(null);
     if (picking && !has(picking.table)) setPicking(null);
-  }, [tables, selected, focusFk, colDraft, picking]);
-
-  // Alt (Option) while dropping a line: a foreign key of that one column only.
-  useEffect(() => {
-    const key = (e: KeyboardEvent) => {
-      altDown.current = e.altKey;
-    };
-    const reset = () => {
-      altDown.current = false;
-    };
-    window.addEventListener('keydown', key);
-    window.addEventListener('keyup', key);
-    window.addEventListener('blur', reset);
-    return () => {
-      window.removeEventListener('keydown', key);
-      window.removeEventListener('keyup', key);
-      window.removeEventListener('blur', reset);
-    };
-  }, []);
+    if (linking && !has(linking.from.table)) setLinking(null);
+  }, [tables, selected, focusFk, colDraft, picking, linking]);
 
   const modeRef = useRef(mode);
   modeRef.current = mode;
@@ -365,6 +372,7 @@ function Diagram() {
     setEditing(null);
     setColDraft(null);
     setPicking(null);
+    setLinking(null);
     setNewTableAt(null);
     setMenu(null);
     setCard(null);
@@ -372,6 +380,7 @@ function Diagram() {
   };
   const toggleCommenting = useCallback(() => {
     setHover(null);
+    setLinking(null);
     setEditing(null);
     setPicking(null);
     setCard(null);
@@ -550,8 +559,8 @@ function Diagram() {
     [widths, state],
   );
 
-  // The foreign key being pointed at: a hovered line wins over the chosen one.
-  const pointed = hover?.kind === 'fk' ? hover : focusFk;
+  // The foreign key being pointed at: one being made, then a hovered line, then the chosen one.
+  const pointed = trial ?? (hover?.kind === 'fk' ? hover : focusFk);
 
   // The selection, for the agent the user talks to (dbdialog hook): a table, a
   // column of it, or one of its foreign keys.
@@ -590,17 +599,17 @@ function Diagram() {
   );
 
   // The chosen column's values, followed through foreign keys across tables.
+  const linkFrom = linking?.from ?? null;
   const flowOf = useMemo(
-    () => (selected && chosen ? valueFlow(tables, selected, chosen) : null),
-    [tables, selected, chosen],
+    () => (selected && chosen && !linkFrom ? valueFlow(tables, selected, chosen) : null),
+    [tables, selected, chosen, linkFrom],
   );
   const flowTables = useMemo(() => new Set(flowOf?.columns.map((c) => c.table)), [flowOf]);
 
   // While a foreign key is being made: the columns it can end at.
-  const joining = linking ?? dragging;
   const ends = useMemo(
-    () => (joining && state ? possibleEnds(state.schema, joining) : null),
-    [joining, state],
+    () => (linkFrom && state ? possibleEnds(state.schema, linkFrom) : null),
+    [linkFrom, state],
   );
 
   // While the columns of a key are picked: those that can be in it.
@@ -621,7 +630,7 @@ function Diagram() {
   // A chosen column's flow is not undone by pointing at a table (the pointer is
   // usually still on the box just clicked); pointing at a line still is.
   const spot = useMemo(() => {
-    if (!hover || hover.kind === 'key' || joining) return null;
+    if (!hover || hover.kind === 'key' || linkFrom) return null;
     if (flowOf && hover.kind === 'table') return null;
     const names = new Set<string>();
     const fks = new Set<string>();
@@ -639,7 +648,7 @@ function Diagram() {
     }
     if (hover.kind === 'table') names.add(hover.name);
     return { names, fks };
-  }, [hover, joining, tables, flowOf]);
+  }, [hover, linkFrom, tables, flowOf]);
 
   // Turn the server state into boxes, keeping the positions the boxes already have.
   useEffect(() => {
@@ -650,7 +659,7 @@ function Diagram() {
     }
     const fkColorsOf = (name: string): Record<string, number[]> => {
       const out: Record<string, number[]> = {};
-      const x = tables.find((u) => u.name === name);
+      const x = shown.find((u) => u.name === name);
       for (const fk of x?.foreignKeys ?? []) {
         const color = colors.get(fkKey(name, fk.id));
         if (color === undefined) continue;
@@ -672,7 +681,7 @@ function Diagram() {
           if (c.table === name) out[lower(c.column)] = 'var(--bgColor-accent-muted)';
       }
       if (!pointed) return out;
-      const owner = tables.find((x) => x.name === pointed.table);
+      const owner = shown.find((x) => x.name === pointed.table);
       const fk = owner?.foreignKeys.find((f) => f.id === pointed.fkId);
       if (!fk) return out;
       const color = colors.get(fkKey(pointed.table, fk.id));
@@ -680,6 +689,13 @@ function Diagram() {
       if (name === pointed.table) for (const c of fk.columns) out[lower(c)] = bg;
       if (name === fk.refTable) for (const c of fk.refColumns) out[lower(c)] = bg;
       return out;
+    };
+    const reach = (name: string): Set<string> | null => {
+      if (!ends || !linkFrom) return keyable?.get(name) ?? null;
+      const can = new Set(ends.get(name));
+      if (name === linkFrom.table && linkFrom.column) can.add(linkFrom.column);
+      if (name === trial?.table) for (const c of trial.columns) can.add(c);
+      return can;
     };
     setNodes((prev) => {
       const prevById = new Map(prev.map((n) => [n.id, n]));
@@ -703,7 +719,7 @@ function Diagram() {
         if (firstLayout.current === 'pending' && tables.length > 0) firstLayout.current = 'auto';
       } else if (Object.keys(placed).length < tables.length)
         placed = placeNew(tables, placed, showComments);
-      const out: AnyNode[] = tables.map(
+      const out: AnyNode[] = shown.map(
         (x) =>
           ({
             ...(prevById.get(x.name) ?? {}),
@@ -730,7 +746,7 @@ function Diagram() {
               editing:
                 editing?.table === x.name ? { field: editing.field, column: editing.column } : null,
               draft: colDraft?.table === x.name ? { after: colDraft.after } : null,
-              reach: joining ? (ends?.get(x.name) ?? NONE) : (keyable?.get(x.name) ?? null),
+              reach: reach(x.name),
               picking:
                 picking?.table === x.name ? { kind: picking.kind, columns: picking.columns } : null,
               chosen: selected === x.name ? chosen : null,
@@ -758,10 +774,12 @@ function Diagram() {
   }, [
     state,
     tables,
+    shown,
+    trial,
     colors,
     selected,
     group,
-    joining,
+    linkFrom,
     ends,
     keyable,
     chosen,
@@ -881,17 +899,17 @@ function Diagram() {
   const emphasis = useMemo<Emphasis>(
     () => ({
       active: new Set(pointed ? [fkKey(pointed.table, pointed.fkId)] : []),
-      raised: new Set(focusFk ? [fkKey(focusFk.table, focusFk.fkId)] : []),
+      raised: new Set([trial ?? focusFk].flatMap((fk) => (fk ? [fkKey(fk.table, fk.fkId)] : []))),
       spot: spot?.fks ?? null,
       near: selected,
       flow: flowOf?.edges ?? null,
     }),
-    [pointed, focusFk, spot, selected, flowOf],
+    [pointed, trial, focusFk, spot, selected, flowOf],
   );
   // Rebuilt on a language change too: the label of an ignored REFERENCES is translated.
   const edges = useMemo(
-    () => (lang ? buildEdges(tables, boxes, colors, emphasis, routes, notation, pins.lines) : []),
-    [tables, boxes, colors, emphasis, routes, notation, pins, lang],
+    () => (lang ? buildEdges(shown, boxes, colors, emphasis, routes, notation, pins.lines) : []),
+    [shown, boxes, colors, emphasis, routes, notation, pins, lang],
   );
 
   // What the open card is about shows on the page.
@@ -1053,7 +1071,14 @@ function Diagram() {
         setMenu({ id: Date.now(), target: { kind: 'box', table, column } });
       },
       link(table, column) {
-        if (now().mode !== 'view' && !now().picking) setLinking({ table, column });
+        if (now().mode === 'view' || now().picking) return;
+        setSelected(table);
+        setChosen(column);
+        setGroup([]);
+        setFocusFk(null);
+        setHover(null);
+        setToast(null);
+        setLinking({ from: { table, column }, to: null, single: false });
       },
       talk(anchor, thing, compose) {
         setToast(null); // It would cover the card.
@@ -1169,7 +1194,7 @@ function Diagram() {
     };
   }, [done]);
 
-  /** Writes the foreign key that two columns joined on the diagram stand for. */
+  /** Writes the foreign key that two things joined on the diagram stand for. */
   const connect = useCallback(
     async (from: JoinEnd, to: JoinEnd, single: boolean) => {
       const { schema, mode: how, run: send } = latest.current;
@@ -1184,11 +1209,6 @@ function Diagram() {
         send(ops);
         return;
       }
-      const before = new Set(
-        schema.tables
-          .find((x) => x.name === r.table)
-          ?.foreignKeys.map((f) => `${f.id}\u0000${f.text}`),
-      );
       const fk = fkText(r.table, r.fk);
       const res = await history.inTurn(async () => {
         const answer = await sendOps(ops);
@@ -1201,26 +1221,29 @@ function Diagram() {
         return;
       }
       setState(res.state);
-      const made = res.state.schema.tables
-        .find((x) => x.name === r.table)
-        ?.foreignKeys.find((f) => !before.has(`${f.id}\u0000${f.text}`));
+      const [before, after] = [schema, res.state.schema].map((s) =>
+        s.tables.find((x) => x.name === r.table),
+      );
+      const added = before && after && addedTo(before, after);
       setSelected(r.table);
       setChosen(null);
-      setFocusFk(made ? { table: r.table, fkId: made.id } : null);
+      setFocusFk(added ? { table: r.table, fkId: added.id } : null);
     },
     [setState, done, history],
   );
-  const onConnect = useCallback(
-    (c: Connection) => {
-      if (c.source && c.target && c.sourceHandle && c.targetHandle)
-        connect(
-          columnAt(c.source, c.sourceHandle),
-          columnAt(c.target, c.targetHandle),
-          altDown.current,
-        );
-    },
-    [connect],
-  );
+  /** A click while a foreign key is made; null: on nothing it can end at. */
+  const endLink = async (to: JoinEnd | null, single: boolean) => {
+    if (!linking || !state) return;
+    if (to) {
+      const r = joinOf(state.schema, linking.from, to, single);
+      // The label has said why not; another column can be clicked.
+      if (!r.ok && r.problem) return;
+      // The diagram goes on showing it while it is written.
+      setLinking({ ...linking, to, single, clicked: true });
+      await connect(linking.from, to, single);
+    }
+    setLinking((now) => (to && !now?.clicked ? now : null)); // Not one begun meanwhile.
+  };
 
   const select = useCallback((name: string | null, column: string | null = null) => {
     setSelected(name);
@@ -1417,7 +1440,7 @@ function Diagram() {
   });
 
   useRightButton((x, y, el) => {
-    const at = pointer.current;
+    const at = menuSpot.current;
     if (!at || commenting || linking || picking) return;
     const id = el.closest('.react-flow__node, .react-flow__edge')?.getAttribute('data-id');
     if (id === NEW_TABLE) return;
@@ -1688,7 +1711,7 @@ function Diagram() {
           <div
             ref={canvas}
             tabIndex={-1}
-            className={`canvas${joining ? ' is-connecting' : ''}${viewing || commenting ? ' is-view' : ''}${group.length > 1 && !selected ? ' has-group' : ''}`}
+            className={`canvas${linking ? ' is-connecting' : ''}${viewing || commenting ? ' is-view' : ''}${group.length > 1 && !selected ? ' has-group' : ''}`}
           >
             <Markers />
             <VisuallyHidden aria-live="polite">
@@ -1700,26 +1723,6 @@ function Diagram() {
               nodeTypes={nodeTypes}
               edgeTypes={edgeTypes}
               onNodesChange={onNodesChange}
-              onConnect={onConnect}
-              onConnectStart={(_e, { nodeId, handleId }) => {
-                setHover(null);
-                setToast(null);
-                setDragging(nodeId && handleId ? columnAt(nodeId, handleId) : null);
-              }}
-              onConnectEnd={(e, { isValid, fromHandle: from, toHandle: to }) => {
-                setDragging(null);
-                if (isValid || !from?.id) return; // Joined by onConnect.
-                const at = 'changedTouches' in e ? e.changedTouches[0] : e;
-                const end = to?.id
-                  ? columnAt(to.nodeId, to.id)
-                  : endAt(at ? document.elementFromPoint(at.clientX, at.clientY) : null, null);
-                if (end) connect(columnAt(from.nodeId, from.id), end, altDown.current);
-              }}
-              isValidConnection={({ source, sourceHandle, target, targetHandle }) => {
-                if (!sourceHandle || !targetHandle) return false;
-                const a = columnAt(source, sourceHandle);
-                return joinOf(state.schema, a, columnAt(target, targetHandle), altDown.current).ok;
-              }}
               onNodeClick={onNodeClick}
               onEdgeClick={onEdgeClick}
               onPaneClick={() => select(null)}
@@ -1747,15 +1750,13 @@ function Diagram() {
               onEdgeMouseEnter={(_e, e) =>
                 e.data &&
                 !commenting &&
-                !joining &&
+                !linking &&
                 setHover({ kind: 'fk', table: e.data.table, fkId: e.data.fk.id })
               }
               onEdgeMouseLeave={() => setHover(null)}
-              nodesDraggable={!viewing}
-              nodesConnectable={!viewing}
-              connectionMode={ConnectionMode.Loose}
-              connectionRadius={8} // A whole row takes a line, and the header is the table.
-              connectOnClick={false} // Ours shows what it does; see `linking`.
+              nodesDraggable={!viewing && !linking}
+              nodesConnectable={false} // Foreign keys are made by clicks; see `linking`.
+              connectionMode={ConnectionMode.Loose} // Both ends of a line are the same kind.
               zoomOnDoubleClick={false}
               // What scrolling does without a pinch is worked out in useWheelZoom.
               panOnScroll
@@ -1770,19 +1771,26 @@ function Diagram() {
             >
               <Background variant={BackgroundVariant.Dots} gap={GRID * 2} size={1.2} />
               <OverviewMap />
-              <LinePreview
-                schema={state.schema}
-                nowhere={ends?.size === 0 && joining !== null && !isKey(state.schema, joining)}
-                from={linking}
-                onEnd={(to, single) => {
-                  if (!linking) return;
-                  const r = to && joinOf(state.schema, linking, to, single);
-                  // The label has said why not; another column can be clicked.
-                  if (r && !r.ok && r.problem) return;
-                  setLinking(null);
-                  if (to) connect(linking, to, single);
-                }}
-              />
+              {linking && !linking.clicked && (
+                <LinePreview
+                  schema={state.schema}
+                  notation={notation}
+                  from={linking.from}
+                  made={made}
+                  nowhere={ends?.size === 0 && !isKey(state.schema, linking.from)}
+                  pointer={pointer}
+                  onOver={(to, single) =>
+                    setLinking((was) => {
+                      const same =
+                        was?.single === single &&
+                        was.to?.table === to?.table &&
+                        was.to?.column === to?.column;
+                      return was && !same ? { ...was, to, single } : was;
+                    })
+                  }
+                  onEnd={endLink}
+                />
+              )}
               <LoosePins
                 pins={pins.loose}
                 layout={nodes}
@@ -1911,7 +1919,7 @@ function Diagram() {
             </div>
           </aside>
         </main>
-        <span ref={pointer} className="menu-spot" />
+        <span ref={menuSpot} className="menu-spot" />
         {menu && (
           <DiagramMenu
             key={menu.id}

@@ -535,7 +535,6 @@ body {
   cursor: not-allowed;
 }
 
-.canvas.is-connecting .trow.is-out:hover,
 .trow.is-out.is-picking:hover {
   background: none;
 }
@@ -781,7 +780,7 @@ body {
   background: var(--control-transparent-bgColor-hover);
 }
 
-/* The width grip: the bottom-right corner, clear of the rows' connection dots. */
+/* The width grip: the bottom-right corner. */
 .tresize {
   position: absolute;
   right: -4px;
@@ -804,48 +803,18 @@ body {
   content: "";
 }
 
+/* The point where a line ends: the middle of its row, on the edge of the box. */
 .thandle.react-flow__handle {
-  width: 9px;
-  height: 9px;
+  width: 0;
+  height: 0;
   min-width: 0;
   min-height: 0;
-  background: var(--bgColor-default);
-  border: 1.5px solid var(--fgColor-accent);
-  opacity: 0;
-  transition: opacity 0.1s;
-}
-
-.tnode:hover .thandle,
-.canvas.is-connecting .thandle,
-.react-flow__handle.connectingfrom,
-.react-flow__handle.connectingto {
-  opacity: 1;
-}
-
-/* While a line is being drawn, a whole row takes it, not only its dot. */
-.react-flow .trow-drop.react-flow__handle {
-  inset: 0;
-  width: auto;
-  height: auto;
-  min-width: 0;
-  min-height: 0;
-  background: transparent;
   border: 0;
-  border-radius: 0;
-  transform: none;
-  pointer-events: none;
 }
 
-.canvas.is-connecting .react-flow .trow-drop.react-flow__handle {
-  pointer-events: all;
-}
-
-.canvas.is-connecting .react-flow .is-out > .trow-drop.react-flow__handle {
-  cursor: not-allowed;
-}
-
-.canvas.is-connecting .trow:hover {
-  background: var(--bgColor-accent-muted);
+/* While a foreign key is made, a click on a box names its other end. */
+.canvas.is-connecting .react-flow__node-table {
+  cursor: pointer;
 }
 
 /* Where the menu of a right-click opens. */
@@ -865,25 +834,25 @@ body {
   pointer-events: none;
 }
 
-.line-area > svg {
+/* The line to the pointer lies where a chosen line does. */
+.new-line {
   position: absolute;
-  width: 100%;
-  height: 100%;
+  z-index: 10;
+  overflow: visible;
+  pointer-events: none;
 }
 
-/* A line can go to a table as a whole: its header takes it. */
-.canvas.is-connecting .thead:hover {
-  background: var(--bgColor-accent-muted);
+.new-line > path {
+  fill: none;
+  stroke-width: 2;
 }
 
-/* Beside the pointer that draws a line: what the line will write, or why it cannot. */
+/* Beside the pointer: what a click will write, or why it cannot. */
 .line-preview {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 2px 6px;
-  align-items: center;
-  width: max-content;
+  --x: 16px;
+  --y: 16px;
   position: absolute;
+  width: max-content;
   padding: 6px 8px;
   color: var(--fgColor-onEmphasis);
   font-size: 12px;
@@ -892,16 +861,21 @@ body {
   background: var(--bgColor-emphasis);
   border-radius: var(--borderRadius-medium);
   box-shadow: var(--shadow-floating-small);
-  transform: translate(16px, 16px);
+  transform: translate(var(--x), var(--y));
   pointer-events: none;
 }
 
-.line-new {
-  flex-basis: 100%;
+.line-preview svg {
+  vertical-align: -1.5px;
 }
 
 .line-preview.is-left {
-  transform: translate(calc(-100% - 16px), 16px);
+  --x: calc(-100% - 16px);
+}
+
+/* The row that the line ends at is under the pointer. */
+.line-preview.is-up {
+  --y: calc(-100% - 12px);
 }
 
 /* ---------- Marks: icon and text ---------- */
@@ -1753,8 +1727,7 @@ g[data-target] {
   pointer-events: none;
 }
 
-/* View and comment mode: what edits is out of sight; the dots stay in place, lines are measured from them. */
-.canvas.is-view .thandle.react-flow__handle,
+/* View and comment mode: what edits is out of sight. */
 .canvas.is-view .row-menu,
 .canvas.is-view .thead-menu,
 .canvas.is-view .tkey-delete {

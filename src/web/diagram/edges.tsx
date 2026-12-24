@@ -1,11 +1,4 @@
-import {
-  BaseEdge,
-  type Edge,
-  EdgeLabelRenderer,
-  type EdgeProps,
-  getSmoothStepPath,
-  Position,
-} from '@xyflow/react';
+import { BaseEdge, type Edge, EdgeLabelRenderer, type EdgeProps, Position } from '@xyflow/react';
 import type { LayoutRoute, Notation, ViewForeignKey, ViewTable } from '../../core/view';
 import { PinPlace } from '../comments/Pins';
 import { about, fkThing, type Pin } from '../comments/spots';
@@ -14,7 +7,7 @@ import { fkColor, fkKey } from './colors';
 import { routeKey } from './elkLayout';
 import { rowCenter, toGrid } from './geometry';
 import { markerId } from './Markers';
-import { labelPoint, routedPath, visiblePoint } from './pathMid';
+import { labelPoint, routedPath, squarePath, visiblePoint } from './pathMid';
 import { textWidth } from './TableNode';
 
 export interface Box {
@@ -79,6 +72,8 @@ const stayed = (box: Box | undefined, at: [number, number]) =>
   box !== undefined && toGrid(at[0]) === box.x && toGrid(at[1]) === box.y;
 
 const LANE_GAP = 8;
+/** A dashed line: 5 drawn, 4 not. */
+export const DASHED = '5 4';
 /** How far a column's loop to itself reaches out of its box (its curve's control points). */
 const SMALL_LOOP = 22;
 /** Width of a half-width character in a label (.fk-label: 11px monospace). */
@@ -274,7 +269,7 @@ function Line(props: {
   }
   // Solid: an identifying relationship (the foreign key is in the child's
   // primary key). Dashed: a non-identifying one. Dotted: ignored by MySQL.
-  const dash = ignored ? '1 4' : card.identifying ? undefined : '5 4';
+  const dash = ignored ? '1 4' : card.identifying ? undefined : DASHED;
   const text = d.active && d.labeled ? labelText(d.fk) : '';
   // The arrow (from the child to the parent: the way the key points) goes where
   // no box covers the line; the label where all of it stays clear of the boxes,
@@ -358,30 +353,16 @@ export function FkEdge(props: EdgeProps<FkEdgeType>) {
     y: props.targetY,
     dir: props.targetPosition === Position.Left ? -1 : 1,
   };
-  const routed =
-    d.route &&
-    routedPath(
-      d.route,
-      { x: props.sourceX, y: props.sourceY },
-      { x: props.targetX, y: props.targetY },
-    );
-  if (routed) return <Line id={props.id} path={routed} d={d} start={start} end={end} />;
-  const facing = props.sourcePosition !== props.targetPosition;
-  const [path] = getSmoothStepPath({
-    sourceX: props.sourceX,
-    sourceY: props.sourceY,
-    sourcePosition: props.sourcePosition,
-    targetX: props.targetX,
-    targetY: props.targetY,
-    targetPosition: props.targetPosition,
-    borderRadius: 8,
-    offset: facing ? 20 : d.outset,
-    centerX: facing ? toGrid((props.sourceX + props.targetX) / 2 + d.shift) : undefined,
-  });
+  // Halfway between two boxes; around the right of them when they overlap.
+  const x =
+    start.dir !== end.dir
+      ? toGrid((start.x + end.x) / 2 + d.shift)
+      : toGrid(Math.max(start.x * start.dir, end.x * start.dir) + d.outset) * start.dir;
+  const path = (d.route && routedPath(d.route, start, end)) || squarePath(start, end, x);
   return <Line id={props.id} path={path} d={d} start={start} end={end} />;
 }
 
-/** A foreign key to its own table, drawn as a loop on the right of the box. */
+/** A foreign key to its own table: around the right of the box. */
 export function SelfLoopEdge(props: EdgeProps<FkEdgeType>) {
   const d = props.data;
   if (!d) return null;
@@ -396,16 +377,15 @@ export function SelfLoopEdge(props: EdgeProps<FkEdgeType>) {
       <Line id={props.id} path={path} d={d} start={start} end={end} label={{ x: x + r + 2, y }} />
     );
   }
-  const out = Math.max(sourceX, targetX) + d.outset;
-  const path = `M ${sourceX} ${sourceY} C ${out} ${sourceY}, ${out} ${targetY}, ${targetX} ${targetY}`;
+  const x = toGrid(Math.max(sourceX, targetX) + d.outset);
   return (
     <Line
       id={props.id}
-      path={path}
+      path={squarePath(start, end, x)}
       d={d}
       start={start}
       end={end}
-      label={{ x: out - 6, y: (sourceY + targetY) / 2 }}
+      label={{ x, y: (sourceY + targetY) / 2 }}
     />
   );
 }
