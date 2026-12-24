@@ -129,6 +129,42 @@ test('a line to one column of a composite key completes it by name, and Undo tak
   await expect.poll(read).toBe(before);
 });
 
+test('while a line is drawn, it says which foreign key it will write', async ({ page }) => {
+  const before = read();
+  const dot = node(page, 'loans').locator('[data-handleid="r:member_id"]');
+  await dot.hover();
+  await expect(page.getByRole('tooltip')).toHaveText('Draw a line to make a foreign key');
+  const [x, y] = await middle(dot);
+  const says = page.locator('.line-preview');
+  const over = async (table: string, column: string) => {
+    const [tx, ty] = await middle(node(page, table).locator(`.trow[data-column="${column}"]`));
+    await page.mouse.move(tx, ty, { steps: 4 });
+  };
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 20, y + 4);
+  await expect(says).toHaveText('Foreign key: drop it on the other column');
+  await over('tenants', 'ID');
+  await expect(says).toHaveText('Foreign key loans (member_id) → tenants (ID)');
+  const [px] = await middle(node(page, 'tenants').locator('.trow[data-column="ID"]'));
+  const label = await says.boundingBox();
+  expect(
+    Math.min(Math.abs((label?.x ?? 0) - px), Math.abs((label?.x ?? 0) + (label?.width ?? 0) - px)),
+  ).toBeLessThan(20);
+  // Completed by name it is one the file has; with Alt it is another.
+  await over('members', 'ID');
+  await expect(says).toHaveText('That foreign key is already there.');
+  await page.keyboard.down('Alt');
+  await expect(says).toHaveText('Foreign key loans (member_id) → members (ID)');
+  await page.keyboard.up('Alt');
+  await expect(says).toHaveText('That foreign key is already there.');
+  // Let go beside the boxes: nothing is written.
+  await page.mouse.move(x + 20, y + 4);
+  await page.mouse.up();
+  await expect(says).toHaveCount(0);
+  expect(read()).toBe(before);
+});
+
 test('the menu of a row switches NULL and NOT NULL', async ({ page }) => {
   const before = read();
   await node(page, 'loans').locator('.trow[data-column="fee"]').click({ button: 'right' });

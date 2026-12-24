@@ -87,11 +87,12 @@ import {
 } from './diagram/edges';
 import { elkLayout, type Measured } from './diagram/elkLayout';
 import { autoLayout, GRID, nodeSize, placeNew, rowCenter, toGrid } from './diagram/geometry';
+import { columnAt, LinePreview } from './diagram/LinePreview';
 import { Markers } from './diagram/Markers';
 import { NewTableNode, type NewTableNodeType } from './diagram/NewTableNode';
 import { OverviewMap } from './diagram/OverviewMap';
 import { TableNode, type TableNodeType } from './diagram/TableNode';
-import { inferForeignKey } from './fkInference';
+import { fkText, inferForeignKey } from './fkInference';
 import { type Places, type Step, useHistory } from './history';
 import { applyDefault, chooseLang, getLang, type Lang, t } from './i18n';
 import { TypeOptions } from './panel/controls';
@@ -1082,8 +1083,8 @@ function Diagram() {
       const all = latest.current.tables;
       const r = inferForeignKey(
         all,
-        { table: c.source, column: c.sourceHandle.slice(2) },
-        { table: c.target, column: c.targetHandle.slice(2) },
+        columnAt(c.source, c.sourceHandle),
+        columnAt(c.target, c.targetHandle),
         altDown.current,
       );
       if (!r.ok) {
@@ -1097,7 +1098,7 @@ function Diagram() {
       const before = new Set(
         all.find((x) => x.name === r.table)?.foreignKeys.map((f) => `${f.id}\u0000${f.text}`),
       );
-      const fk = `${r.table} (${r.fk.columns.join(', ')}) → ${r.fk.refTable} (${r.fk.refColumns.join(', ')})`;
+      const fk = fkText(r.table, r.fk);
       const res = await history.inTurn(async () => {
         const answer = await sendOps([{ op: 'fk.add', table: r.table, fk: r.fk }]);
         if (answer.ok && answer.state.edit !== undefined)
@@ -1451,6 +1452,7 @@ function Diagram() {
             >
               <Background variant={BackgroundVariant.Dots} gap={GRID * 2} size={1.2} />
               <OverviewMap />
+              <LinePreview tables={tables} />
               <LoosePins
                 pins={pins.loose}
                 layout={nodes}
