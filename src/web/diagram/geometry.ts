@@ -15,6 +15,8 @@ export const ROW_H = 24;
  */
 export const GRID = 8;
 export const toGrid = (n: number) => Math.round(n / GRID) * GRID;
+/** The nearest dot of the background: they are two steps apart, the first one step from 0. */
+export const toDot = (n: number) => 2 * toGrid((n - GRID) / 2) + GRID;
 const KEY_H = 23;
 
 /**

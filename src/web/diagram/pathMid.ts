@@ -191,6 +191,20 @@ export function roundedPath(points: Point[], radius = 8): string {
   return `${d}L ${last[0]},${last[1]}`;
 }
 
+/** A line between two rows: straight out to `x`, along it, and straight in. */
+export function squarePath(
+  from: { x: number; y: number },
+  to: { x: number; y: number },
+  x: number,
+): string {
+  return roundedPath([
+    [from.x, from.y],
+    [x, from.y],
+    [x, to.y],
+    [to.x, to.y],
+  ]);
+}
+
 /**
  * A line the automatic layout routed, attached to where its two rows are now:
  * the ends move to the handles, and the segments next to them move along so

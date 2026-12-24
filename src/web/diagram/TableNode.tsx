@@ -6,7 +6,7 @@ import {
   TrashIcon,
   XIcon,
 } from '@primer/octicons-react';
-import { Handle, type Node, type NodeProps, Position } from '@xyflow/react';
+import { Handle, type Node, type NodeProps, Position, useStoreApi } from '@xyflow/react';
 import {
   type KeyboardEvent,
   memo,
@@ -230,25 +230,9 @@ function Row(props: {
       {...about(columnThing(tbl.name, c.name))}
       style={hl ? { background: hl } : undefined}
     >
-      {/* While a line is being drawn, the whole row takes it. */}
-      <Handle
-        type="target"
-        position={Position.Left}
-        id={`t:${c.name}`}
-        className="trow-drop"
-        isConnectableStart={false}
-      />
-      <Handle
-        type="source"
-        position={Position.Left}
-        id={`l:${c.name}`}
-        className="thandle"
-        data-tip={t('fk.draw')}
-        onClick={(e) => {
-          e.stopPropagation();
-          act.link(tbl.name, c.name);
-        }}
-      />
+      {/* Where the lines of the column end: nothing to see or to press. */}
+      <Handle type="source" position={Position.Left} id={`l:${c.name}`} className="thandle" />
+      <Handle type="source" position={Position.Right} id={`r:${c.name}`} className="thandle" />
       {/* biome-ignore lint/a11y/noStaticElementInteractions: a mouse shortcut; the "…" menu and Tab reach the same edit */}
       <span
         className={`cell cell-name${c.primaryKey ? ' is-pk' : ''}`}
@@ -302,17 +286,6 @@ function Row(props: {
           </button>
         </PinPlace>
       </span>
-      <Handle
-        type="source"
-        position={Position.Right}
-        id={`r:${c.name}`}
-        className="thandle"
-        data-tip={t('fk.draw')}
-        onClick={(e) => {
-          e.stopPropagation();
-          act.link(tbl.name, c.name);
-        }}
-      />
     </div>
   );
 }
@@ -428,13 +401,26 @@ function draftAnchor(tbl: ViewTable, rest: ViewColumn[], after: string | null): 
 /**
  * A table: one row per column, its cells lined up in columns across the rows,
  * never wrapped (the box grows instead). The primary key columns come first,
- * above a line, as IE and IDEF1X draw an entity. A connection point sits on
- * each side of every row, so lines start at the key itself.
+ * above a line, as IE and IDEF1X draw an entity. Lines run from row to row, so
+ * they start at the key itself.
  */
 export const TableNode = memo(function TableNode({ data, selected }: NodeProps<TableNodeType>) {
   const act = useContext(DiagramContext) as DiagramActions;
   const tbl = data.table;
   const box = useRef<HTMLDivElement>(null);
+
+  // Lines find their rows by the names of the columns. React Flow reads those
+  // again by itself only when the size of the box changes, which a new name may not do.
+  const store = useStoreApi();
+  const names = tbl.columns.map((c) => c.name).join('\0');
+  const read = useRef(names);
+  useEffect(() => {
+    const nodeElement = box.current?.closest<HTMLDivElement>('.react-flow__node');
+    if (read.current === names || !nodeElement) return;
+    read.current = names;
+    const id = tbl.name;
+    store.getState().updateNodeInternals(new Map([[id, { id, nodeElement, force: true }]]));
+  }, [names, tbl.name, store]);
   const classes = ['tnode'];
   // Rounded corners: a dependent entity (the child of an identifying relationship).
   if (isDependent(tbl)) classes.push('is-dependent');

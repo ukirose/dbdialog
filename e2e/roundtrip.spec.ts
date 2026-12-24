@@ -45,14 +45,14 @@ test.beforeEach(async ({ page }) => {
 
 const node = (page: Page, name: string) => page.locator(`.react-flow__node[data-id="${name}"]`);
 
-async function drag(page: Page, from: string, fromHandle: string, to: string, toHandle: string) {
-  const a = await node(page, from).locator(`[data-handleid="${fromHandle}"]`).boundingBox();
-  const b = await node(page, to).locator(`[data-handleid="${toHandle}"]`).boundingBox();
-  if (!a || !b) throw new Error('handle not found');
-  await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
-  await page.mouse.down();
-  await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 12 });
-  await page.mouse.up();
+const rowOf = (page: Page, table: string, column: string) =>
+  node(page, table).locator(`.trow[data-column="${column}"]`);
+
+/** Starts a foreign key at a column; the next click names its other end. */
+async function linkFrom(page: Page, table: string, column: string) {
+  await rowOf(page, table, column).click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Make a foreign key…' }).click();
+  await expect(page.locator('.line-preview')).toBeVisible();
 }
 
 test('a comment typed in place rewrites only that part of schema.sql', async ({ page }) => {
@@ -87,11 +87,12 @@ test('an edit made to the file shows up in the diagram without a reload', async 
   await expect(node(page, 'tenants')).toContainText('created_at');
 });
 
-test('a line drawn from a column to the column it references writes the foreign key at once', async ({
+test('two columns are joined by two clicks, and the foreign key is written at once', async ({
   page,
 }) => {
   const before = read();
-  await drag(page, 'member_codes', 'r:tenant_id', 'tenants', 'l:ID');
+  await linkFrom(page, 'member_codes', 'tenant_id');
+  await rowOf(page, 'tenants', 'ID').click();
   await expect
     .poll(read)
     .toBe(
@@ -103,7 +104,7 @@ test('a line drawn from a column to the column it references writes the foreign 
   await expect(page.getByRole('status')).toContainText('tenants (ID)');
 });
 
-test('a line to one column of a composite key completes it by name, and Undo takes it back', async ({
+test('one column of a composite key brings the others by name, and Undo takes it back', async ({
   page,
 }) => {
   const memoEnd = '  loan_id   BIGINT UNSIGNED NOT NULL,\n  PRIMARY KEY (ID)\n);\n';
@@ -115,8 +116,9 @@ test('a line to one column of a composite key completes it by name, and Undo tak
   await page.getByRole('button', { name: 'Fit view' }).click();
   await page.waitForTimeout(500);
   const before = read();
-  // Drawn backwards, from the referenced column: the direction is still right.
-  await drag(page, 'loans', 'r:ID', 'loan_notes', 'l:loan_id');
+  // Backwards, from the referenced column: the direction is still right.
+  await linkFrom(page, 'loans', 'ID');
+  await rowOf(page, 'loan_notes', 'loan_id').click();
   await expect
     .poll(read)
     .toBe(
@@ -129,77 +131,75 @@ test('a line to one column of a composite key completes it by name, and Undo tak
   await expect.poll(read).toBe(before);
 });
 
-test('while a line is drawn, it says which foreign key it will write', async ({ page }) => {
+test('while a foreign key is made, the diagram shows what a click will write', async ({ page }) => {
   const before = read();
-  const dot = node(page, 'loans').locator('[data-handleid="r:member_id"]');
-  await dot.hover();
-  await expect(page.getByRole('tooltip')).toHaveText('Draw a line to make a foreign key');
-  const [x, y] = await middle(dot);
   const says = page.locator('.line-preview');
-  const over = async (table: string, column: string) => {
-    const [tx, ty] = await middle(node(page, table).locator(`.trow[data-column="${column}"]`));
-    await page.mouse.move(tx, ty, { steps: 4 });
-  };
-  await page.mouse.move(x, y);
-  await page.mouse.down();
-  await page.mouse.move(x + 20, y + 4);
-  await expect(says).toHaveText('Foreign key: drop it on the other column or table');
-  await over('tenants', 'ID');
+  const line = page.locator('.new-line path');
+  const chosen = page.locator('.fk-edge.is-active');
+  await linkFrom(page, 'loans', 'member_id');
+  await page.mouse.move(...(await emptyPlace(page)), { steps: 4 });
+  await expect(says).toHaveText('Foreign key: click the other column or table (Esc to stop)');
+  // As the finished lines are: dashed, square, and on the dots of the background.
+  await expect(line).toHaveCSS('stroke-dasharray', '5px, 4px');
+  const path = (await line.getAttribute('d')) ?? '';
+  const points = [...path.matchAll(/(?:M|L|Q [^ ]+) ([-\d.]+),([-\d.]+)/g)].map((m) => [
+    Number(m[1]),
+    Number(m[2]),
+  ]);
+  const [x, y] = points.at(-1) as [number, number];
+  expect([x % 16, y % 16].map(Math.abs)).toEqual([8, 8]);
+  await expect(chosen).toHaveCount(0);
+
+  // Over a column it can end at: the foreign key itself, as it will be.
+  await rowOf(page, 'tenants', 'ID').hover();
   await expect(says).toHaveText('Foreign key loans (member_id) → tenants (ID)');
-  const [px] = await middle(node(page, 'tenants').locator('.trow[data-column="ID"]'));
-  const label = await says.boundingBox();
-  expect(
-    Math.min(Math.abs((label?.x ?? 0) - px), Math.abs((label?.x ?? 0) + (label?.width ?? 0) - px)),
-  ).toBeLessThan(20);
+  await expect(line).toHaveCount(0);
+  await expect(chosen).toHaveCount(1);
   // Completed by name it is one the file has; with Alt it is another.
-  await over('members', 'ID');
+  await rowOf(page, 'members', 'ID').hover();
   await expect(says).toHaveText('That foreign key is already there.');
+  await expect(chosen).toHaveCount(0);
   await page.keyboard.down('Alt');
   await expect(says).toHaveText('Foreign key loans (member_id) → members (ID)');
   await page.keyboard.up('Alt');
   await expect(says).toHaveText('That foreign key is already there.');
-  // Let go beside the boxes: nothing is written.
-  await page.mouse.move(x + 20, y + 4);
-  await page.mouse.up();
+
+  await rowOf(page, 'tenants', 'ID').hover();
+  await expect(chosen).toHaveCount(1);
+  await page.keyboard.press('Escape');
   await expect(says).toHaveCount(0);
+  await expect(chosen).toHaveCount(0);
   expect(read()).toBe(before);
 });
 
 test('what MySQL refuses cannot be chosen, and the reason is there', async ({ page }) => {
   const before = read();
   const says = page.locator('.line-preview');
-  const row = (table: string, column: string) =>
-    node(page, table).locator(`.trow[data-column="${column}"]`);
-  const to = async (on: Locator) => page.mouse.move(...(await middle(on)), { steps: 4 });
-  const draw = async (table: string, handle: string) => {
-    const dot = node(page, table).locator(`[data-handleid="${handle}"]`);
-    await dot.hover();
-    await page.mouse.down();
-    const [x, y] = await middle(dot);
-    await page.mouse.move(x + 20, y + 4);
-  };
-  // A line from a VARCHAR: no number can be its other end.
-  await draw('loans', 'r:status');
+  const row = (table: string, column: string) => rowOf(page, table, column);
+  // From a VARCHAR: no number can be its other end.
+  await linkFrom(page, 'loans', 'status');
   await expect(row('members', 'ID')).toHaveClass(/is-out/);
   await expect(row('delivery_methods', 'kind')).not.toHaveClass(/is-out/);
-  await to(row('members', 'ID'));
+  await expect(row('loans', 'status')).not.toHaveClass(/is-out/);
+  await row('members', 'ID').hover();
   await expect(says).toHaveText('VARCHAR(6) and BIGINT UNSIGNED cannot be joined');
-  await page.mouse.up();
-  await expect(page.getByRole('alert')).toContainText(
-    'MySQL refuses this foreign key (error 3780)',
-  );
+  // A click there does nothing: another column can be clicked.
+  await row('members', 'ID').click();
+  await expect(says).toBeVisible();
+  await page.keyboard.press('Escape');
   await expect(row('members', 'ID')).not.toHaveClass(/is-out/);
   // There is no other DECIMAL.
-  await draw('loans', 'r:fee');
+  await linkFrom(page, 'loans', 'fee');
+  await page.mouse.move(...(await emptyPlace(page)), { steps: 4 });
   await expect(says).toHaveText('No column can be joined to this one');
-  await page.mouse.up();
+  await page.keyboard.press('Escape');
   // From a number: to a key only.
-  await draw('loan_files', 'l:loan_id');
+  await linkFrom(page, 'loan_files', 'loan_id');
   await expect(row('members', 'ID')).not.toHaveClass(/is-out/);
   await expect(row('loans', 'address_id')).toHaveClass(/is-out/);
-  await to(row('loans', 'address_id'));
+  await row('loans', 'address_id').hover();
   await expect(says).toHaveText('address_id of loans is neither a primary key nor UNIQUE');
-  await page.mouse.up();
+  await page.keyboard.press('Escape');
   expect(read()).toBe(before);
 
   // In the menu of a row, and in the sidebar.
@@ -242,46 +242,56 @@ test('joined columns change their type together, and a type MySQL lacks is refus
   await expect.poll(read).toBe(before);
 });
 
-test('a foreign key can bring its column: from the table, or by a key drawn to a table', async ({
-  page,
-}) => {
+test('a foreign key can bring its column, which shows before it is written', async ({ page }) => {
   const before = read();
   const says = page.locator('.line-preview');
+  const column = rowOf(page, 'member_codes', 'member_id');
   const written = async () => {
     await expect
       .poll(read)
-      .toContain('  FOREIGN KEY (tenant_id, member_id) REFERENCES members (tenant_id, ID)');
-    const now = read();
-    expect(now).toMatch(
-      /CREATE TABLE member_codes \([^;]*\n {2}member_id +BIGINT UNSIGNED NOT NULL,\n/,
-    );
-    await expect(
-      node(page, 'member_codes').locator('.trow[data-column="member_id"]'),
-    ).toBeVisible();
+      .toMatch(
+        /CREATE TABLE member_codes \([^;]*\n {2}member_id +BIGINT UNSIGNED NOT NULL,\n[^;]* FOREIGN KEY \(tenant_id, member_id\) REFERENCES members \(tenant_id, ID\)/,
+      );
+    await expect(column).toBeVisible();
     await page.keyboard.press('Control+z'); // Both at once.
     await expect.poll(read).toBe(before);
+    await expect(column).toHaveCount(0);
   };
+  // From the table that gets it, to the one it references.
   await node(page, 'member_codes').locator('.thead-name').click();
   await node(page, 'member_codes').getByRole('button', { name: 'Foreign key' }).click();
   await expect(says).toHaveText('Foreign key: click the table it references (Esc to stop)');
   await node(page, 'members').locator('.thead-name').hover();
   await expect(says).toHaveText(
     'Foreign key member_codes (tenant_id, member_id) → members (tenant_id, ID) New column: member_id BIGINT UNSIGNED',
+    { useInnerText: true },
   );
+  await expect(column).toBeVisible();
+  await page.mouse.move(...(await emptyPlace(page)), { steps: 4 });
+  await expect(column).toHaveCount(0);
+  expect(read()).toBe(before);
   await node(page, 'members').locator('.thead-name').click();
   await written();
 
-  const dot = node(page, 'members').locator('[data-handleid="r:ID"]');
-  await dot.hover();
-  await page.mouse.down();
-  const [x, y] = await middle(dot);
-  await page.mouse.move(x + 20, y + 4);
-  await page.mouse.move(...(await middle(node(page, 'member_codes').locator('.thead-name'))), {
-    steps: 5,
-  });
+  // From the key, to the table that gets the column.
+  await linkFrom(page, 'members', 'ID');
+  await node(page, 'member_codes').locator('.thead-name').hover();
   await expect(says).toContainText('New column: member_id');
-  await page.mouse.up();
+  await expect(column).toBeVisible();
+  await node(page, 'member_codes').locator('.thead-name').click();
   await written();
+});
+
+test('a renamed column keeps its lines', async ({ page }) => {
+  const lines = page.locator('[data-testid^="rf__edge-loans"]');
+  const all = await lines.count();
+  await rowOf(page, 'loans', 'address_id').locator('.cell-name').dblclick();
+  // As long as before: the box keeps its size.
+  await page.locator('.cell-input').fill('address_ix');
+  await page.keyboard.press('Enter');
+  await expect(rowOf(page, 'loans', 'address_ix')).toBeVisible();
+  await expect.poll(read).toContain('FOREIGN KEY (tenant_id, member_id, address_ix)');
+  await expect(lines).toHaveCount(all);
 });
 
 /** A point of the diagram with no box, no line and no bar on it. */
@@ -352,36 +362,35 @@ test('the right button, held, moves the diagram from over a box too', async ({ p
   await expect(page.locator('.tnode.is-selected')).toHaveCount(0);
 });
 
-test('a foreign key can be made by two clicks, and nothing by one', async ({ page }) => {
+test('a foreign key can be given up, and the view moved while it is made', async ({ page }) => {
   const before = read();
   const says = page.locator('.line-preview');
-  const row = (table: string, column: string) =>
-    node(page, table).locator(`.trow[data-column="${column}"]`);
-  const dot = async () => {
-    await row('loan_files', 'loan_id').hover();
-    await row('loan_files', 'loan_id').locator('.thandle').first().click();
-  };
-  await dot();
-  await row('loan_files', 'ID').hover();
-  await page.mouse.move(...(await emptyPlace(page)), { steps: 3 });
-  await expect(says).toHaveText('Foreign key: click the other column or table (Esc to stop)');
+  await linkFrom(page, 'loan_files', 'loan_id');
+  await expect(says).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(says).toHaveCount(0);
-  await dot();
+  await linkFrom(page, 'loan_files', 'loan_id');
   await page.mouse.click(...(await emptyPlace(page)));
   await expect(says).toHaveCount(0);
   // Not the second click of what was given up.
-  await row('members', 'ID').click();
-  await expect(row('members', 'ID')).toHaveClass(/is-chosen/);
+  await rowOf(page, 'members', 'ID').click();
+  await expect(rowOf(page, 'members', 'ID')).toHaveClass(/is-chosen/);
   expect(read()).toBe(before);
 
-  await row('loan_files', 'loan_id').click({ button: 'right' });
-  await page.getByRole('menuitem', { name: 'Make a foreign key…' }).click();
-  await row('members', 'ID').hover();
+  await linkFrom(page, 'loan_files', 'loan_id');
+  const place = () => page.locator('.react-flow__viewport').getAttribute('style');
+  const was = await place();
+  const [x, y] = await emptyPlace(page);
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 60, y + 20, { steps: 4 });
+  await page.mouse.up();
+  expect(await place()).not.toBe(was);
+  await rowOf(page, 'members', 'ID').hover();
   await expect(says).toHaveText(
     'Foreign key loan_files (tenant_id, loan_id) → members (tenant_id, ID)',
   );
-  await row('members', 'ID').click();
+  await rowOf(page, 'members', 'ID').click();
   await expect
     .poll(read)
     .toContain('  FOREIGN KEY (tenant_id, loan_id) REFERENCES members (tenant_id, ID)');
@@ -1535,10 +1544,11 @@ test('in the suggest mode an edit waits as a suggestion until it is applied', as
   await expect(page.getByRole('status')).toContainText('Suggested');
   expect(read()).toBe(before);
   await expect(row.locator('.cell-type')).toHaveText('VARCHAR(6)');
-  // A line drawn is a suggestion too.
+  // A foreign key is a suggestion too.
   await page.getByRole('button', { name: 'Fit view' }).click();
   await page.waitForTimeout(500);
-  await drag(page, 'member_codes', 'r:tenant_id', 'tenants', 'l:ID');
+  await linkFrom(page, 'member_codes', 'tenant_id');
+  await rowOf(page, 'tenants', 'ID').click();
   await expect(page.getByRole('button', { name: 'Discussion 2' })).toBeVisible();
   expect(read()).toBe(before);
 

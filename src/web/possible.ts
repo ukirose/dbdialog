@@ -3,10 +3,10 @@
 // (core/refusals.ts).
 
 import type { Diagnostic, Schema } from '../core/model';
-import { type Op, OpError } from '../core/ops';
+import { applyOps, type Op, OpError } from '../core/ops';
 import { parseSchema } from '../core/parser';
 import { applyPossible, foreignKeyProblem } from '../core/refusals';
-import type { ViewSchema, ViewTable } from '../core/view';
+import { toView, type ViewForeignKey, type ViewSchema, type ViewTable } from '../core/view';
 import { inferForeignKey, type LineEnd } from './fkInference';
 import { t } from './i18n';
 import { type NewReference, opsOf, referenceTo } from './newColumn';
@@ -60,6 +60,38 @@ export function problemOf(source: string, ops: Op[]): Problem | null {
       ? { code: String(e.params.why), params: e.params }
       : null;
   }
+}
+
+/** The foreign key that a table got. */
+export function addedTo(before: ViewTable, after: ViewTable): ViewForeignKey | undefined {
+  const had = new Set(before.foreignKeys.map((f) => `${f.id}\u0000${f.text}`));
+  return after.foreignKeys.find((f) => !had.has(`${f.id}\u0000${f.text}`));
+}
+
+export interface Trial {
+  /** All tables, as they will be. */
+  tables: ViewTable[];
+  /** The one that gets the foreign key, and the columns made for it. */
+  table: string;
+  columns: string[];
+  fkId: string;
+}
+
+/** What the diagram will show once a foreign key is written (`opsOf`). */
+export function tablesWith(view: ViewSchema, ops: Op[]): Trial | null {
+  const add = ops.at(-1);
+  if (add?.op !== 'fk.add') return null;
+  const named = (list: ViewTable[]) => list.find((x) => x.name === add.table);
+  const text = applyOps(sourceAround(view, [add.table, add.fk.refTable]), ops);
+  const [before, after] = [named(view.tables), named(toView(parseSchema(text), '', 0).tables)];
+  const fk = before && after && addedTo(before, after);
+  if (!fk) return null;
+  return {
+    tables: view.tables.map((x) => (x === before ? after : x)),
+    table: add.table,
+    columns: ops.flatMap((op) => (op.op === 'column.add' ? [op.column.name] : [])),
+    fkId: fk.id,
+  };
 }
 
 /** One end of a foreign key being made: a column, or a table as a whole. */
