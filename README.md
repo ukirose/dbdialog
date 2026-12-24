@@ -140,6 +140,34 @@ Selected in DBdialog: db/schema.sql line 45 (column status of table purchases)
 
 A selection goes to each session once; after that, only a new one does. Running servers announce themselves in `~/.dbdialog/servers/` so the hook can find them.
 
+### Commenting to the agent, and suggesting edits
+
+Comment on a table or a row from its "…" menu (right-click a row), on a foreign key from the sidebar, or on the whole schema from the sidebar with nothing selected. The agent gets the comment with its place in the file and the SQL there; its answer shows on the diagram, and the pin on the row turns solid. Uncheck _Send to the agent_ to keep a note to yourself.
+
+The mode in the top bar decides what an edit on the diagram does:
+
+- **Edit** writes it to `schema.sql`, as always.
+- **Suggest** leaves the file alone. The edit waits as a suggestion with its diff; you or the agent apply it, or discard it, and can talk about it first. A suggestion is checked against the file as it is, so one that no longer fits is refused, not forced in.
+- **View** turns editing off and hides comments and suggestions.
+
+There are two ways for comments to reach the agent. The hook above hands over new ones with your next message. Or the agent waits for them, and gets each one as you write it. Each comment says whether the agent has received it. For Claude Code, a line like this in `CLAUDE.md` does it:
+
+```text
+While we work on schema.sql in DBdialog, run `npx dbdialog comments schema.sql --wait` in the background. When it prints a comment, handle it, then run it again.
+```
+
+The agent's side is one command, which talks to the running diagram:
+
+```sh
+npx dbdialog comments schema.sql                       # the open comments and suggested edits
+npx dbdialog comments schema.sql --wait                # wait for the next one, print it, exit
+npx dbdialog comments schema.sql reply 3 "Yes: …"      # answer
+npx dbdialog comments schema.sql resolve 3 "Done: …"   # close it (a suggestion: turn it down)
+npx dbdialog comments schema.sql apply 4               # write a suggested edit to the file
+```
+
+Comments are between you and your agent, so they stay on your machine, in `~/.dbdialog/comments/`, until you clear the closed ones. They are never read from the repository: a comment that came with a clone would reach your agent as your own words.
+
 ## What round-trips
 
 DBdialog keeps all of the following intact through every edit, and lets you edit it from the diagram unless noted. It is tested against MySQL 8.0 (see [Testing](#testing)).

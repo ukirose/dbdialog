@@ -1,6 +1,6 @@
 // Running servers announce themselves, one small file per port, so that
 // `dbdialog hook` can find the ones showing a schema of the agent's project:
-// ~/.dbdialog/servers/<port>.json (DBDIALOG_HOME moves the folder, for tests).
+// ~/.dbdialog/servers/<port>.json (DBDIALOG_HOME moves ~/.dbdialog, for tests).
 
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -14,7 +14,10 @@ export interface Announced {
   file: string;
 }
 
-const folder = () => join(process.env.DBDIALOG_HOME ?? join(homedir(), '.dbdialog'), 'servers');
+/** Where DBdialog keeps what belongs to this machine and not to a schema's repository. */
+export const home = () => process.env.DBDIALOG_HOME ?? join(homedir(), '.dbdialog');
+
+const folder = () => join(home(), 'servers');
 
 /** Announces a running server; the function returned takes the announcement back. */
 export function announce(host: string, port: number, file: string): () => void {

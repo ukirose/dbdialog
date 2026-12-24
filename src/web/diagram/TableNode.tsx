@@ -1,5 +1,7 @@
 import {
   AlertIcon,
+  CommentIcon,
+  FileDiffIcon,
   KebabHorizontalIcon,
   PlusIcon,
   TableIcon,
@@ -17,6 +19,7 @@ import {
   useState,
 } from 'react';
 import type { Notation, ViewColumn, ViewTable } from '../../core/view';
+import { type Pin, tableSpot } from '../comments/spots';
 import { t } from '../i18n';
 import { type ColumnValues, type DiagramActions, DiagramContext, type EditField } from './context';
 import { boxRows, listedKeys } from './geometry';
@@ -33,6 +36,8 @@ export interface TableNodeData extends Record<string, unknown> {
   /** Unrelated to the table or line under the pointer. */
   dim: boolean;
   problems: number;
+  /** Comments and suggestions: column name ('' for the table) → its pin. */
+  pins: Record<string, Pin>;
   showComments: boolean;
   /** Tooltips are translated: a new language must re-render the box. */
   lang: string;
@@ -55,6 +60,30 @@ export function textWidth(s: string): number {
   let w = 0;
   for (const ch of s) w += (ch.codePointAt(0) ?? 0) > 0x2e80 ? 2 : 1;
   return w;
+}
+
+/** Comments or suggested edits are here; it opens them. */
+function PinButton(props: {
+  table: string;
+  column: string | null;
+  pin: Pin | undefined;
+  act: DiagramActions;
+}) {
+  const { pin } = props;
+  if (!pin) return null;
+  const Icon = pin.suggestion ? FileDiffIcon : CommentIcon;
+  const label = t(pin.answered ? 'talk.pinAnswered' : 'talk.pin', { n: pin.count });
+  return (
+    <button
+      type="button"
+      className={`pin nodrag${pin.answered ? ' is-answered' : ''}`}
+      aria-label={`${label}: ${props.column ?? props.table}`}
+      data-tip={label}
+      onClick={(e) => props.act.talk(e.currentTarget, tableSpot(props.table, props.column), false)}
+    >
+      {pin.count > 1 ? pin.count : <Icon size={12} />}
+    </button>
+  );
 }
 
 /** An input in place of a cell. Enter or leaving it writes, Esc cancels, Tab moves on. */
@@ -269,6 +298,7 @@ function Row(props: {
         {allowsNull(c) && (data.notation === 'idef1x' ? <OptionalNote /> : <NullMark />)}
       </span>
       <span className="cell cell-menu">
+        <PinButton table={tbl.name} column={c.name} pin={data.pins[c.name]} act={act} />
         <button
           type="button"
           className="icon-button row-menu nodrag"
@@ -510,6 +540,7 @@ export const TableNode = memo(function TableNode({ data, selected }: NodeProps<T
               {data.problems}
             </span>
           )}
+          <PinButton table={tbl.name} column={null} pin={data.pins['']} act={act} />
           <button
             type="button"
             className="icon-button thead-menu nodrag"
@@ -550,6 +581,14 @@ export const TableNode = memo(function TableNode({ data, selected }: NodeProps<T
           >
             <PlusIcon size={12} />
             {t('table.addColumn')}
+          </button>
+          <button
+            type="button"
+            className="text-button nodrag"
+            onClick={(e) => act.talk(e.currentTarget, tableSpot(tbl.name, data.chosen), true)}
+          >
+            <CommentIcon size={12} />
+            {t('talk.button')}
           </button>
         </div>
       )}

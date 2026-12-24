@@ -34,6 +34,7 @@ export function BoxMenu(props: {
   edit: (table: string, field: EditField, column?: string | null) => void;
   addColumn: (table: string, after: string | null) => void;
   details: (table: string, column: string | null) => void;
+  comment: (table: string, column: string | null) => void;
   startPick: (table: string, kind: 'unique' | 'index') => void;
   setWidth: (table: string, width: number | null) => void;
 }) {
@@ -134,6 +135,9 @@ export function BoxMenu(props: {
       <ActionList.Item onSelect={() => later(() => props.addColumn(tbl.name, c.name))}>
         {t('menu.insertBelow')}
       </ActionList.Item>
+      <ActionList.Item onSelect={() => later(() => props.comment(tbl.name, c.name))}>
+        {t('talk.menu')}
+      </ActionList.Item>
       <ActionList.Item onSelect={() => props.details(tbl.name, c.name)}>
         {t('menu.details')}
       </ActionList.Item>
@@ -177,6 +181,9 @@ export function BoxMenu(props: {
           {t('menu.autoWidth')}
         </ActionList.Item>
       )}
+      <ActionList.Item onSelect={() => later(() => props.comment(tbl.name, null))}>
+        {t('talk.menu')}
+      </ActionList.Item>
       <ActionList.Item onSelect={() => props.details(tbl.name, null)}>
         {t('menu.details')}
       </ActionList.Item>

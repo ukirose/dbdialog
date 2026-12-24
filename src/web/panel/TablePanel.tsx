@@ -5,6 +5,7 @@
 import {
   AlertIcon,
   ColumnsIcon,
+  CommentIcon,
   CopyIcon,
   PlusIcon,
   StopIcon,
@@ -13,8 +14,9 @@ import {
   XIcon,
 } from '@primer/octicons-react';
 import { Button, Checkbox, Flash, IconButton, Label, Select, TextInput } from '@primer/react';
-import { useEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useRef, useState } from 'react';
 import type { Op } from '../../core/ops';
+import type { ThreadSpot } from '../../core/threads';
 import type {
   ViewCheck,
   ViewColumn,
@@ -23,7 +25,10 @@ import type {
   ViewKey,
   ViewTable,
 } from '../../core/view';
+import { EditOnly, ReadOnly } from '../comments/mode';
+import { fkSpot, tableSpot } from '../comments/spots';
 import { fkColor, fkKey } from '../diagram/colors';
+import { DiagramContext } from '../diagram/context';
 import { t } from '../i18n';
 import { highlightSql } from '../sqlHighlight';
 import type { Flow } from '../valueFlow';
@@ -71,6 +76,22 @@ export function Diagnostics(props: {
   );
 }
 
+/** Writes a comment about `spot`, or opens the ones there. */
+function TalkButton({ spot }: { spot: ThreadSpot }) {
+  const act = useContext(DiagramContext);
+  return (
+    <EditOnly>
+      <IconButton
+        icon={CommentIcon}
+        aria-label={t('talk.button')}
+        size="small"
+        variant="invisible"
+        onClick={(e) => act?.talk(e.currentTarget, spot, false)}
+      />
+    </EditOnly>
+  );
+}
+
 /** What a column has that the box does not show. */
 function detailChips(c: ViewColumn): string[] {
   const out: string[] = [];
@@ -112,6 +133,7 @@ function ColumnDetails(props: {
     run([{ op: 'column.update', table: table.name, column: c.name, set, expect }]);
   const [genOn, setGenOn] = useState(c.generated !== null);
   useEffect(() => setGenOn(c.generated !== null), [c.generated]);
+  const readOnly = useContext(ReadOnly);
   const inlineFk = table.foreignKeys.find((f) => f.origin === 'column' && f.columns[0] === c.name);
   const has = (cols: string[]) => cols.some((x) => lower(x) === lower(c.name));
   const keys = [...(table.primaryKey ? [table.primaryKey] : []), ...table.keys].filter((k) =>
@@ -125,6 +147,7 @@ function ColumnDetails(props: {
         <ColumnsIcon size={14} />
         {t('details.column', { column: c.name })}
         <span className="spacer" />
+        <TalkButton spot={tableSpot(table.name, c.name)} />
         <IconButton
           icon={XIcon}
           aria-label={t('common.close')}
@@ -154,6 +177,7 @@ function ColumnDetails(props: {
         <label className="check">
           <Checkbox
             checked={c.autoIncrement}
+            disabled={readOnly}
             onChange={(e) =>
               update({ autoIncrement: e.target.checked }, { autoIncrement: c.autoIncrement })
             }
@@ -163,6 +187,7 @@ function ColumnDetails(props: {
         <label className="check">
           <Checkbox
             checked={genOn}
+            disabled={readOnly}
             onChange={(e) => {
               if (e.target.checked) setGenOn(true);
               else if (c.generated) update({ generated: null }, { generated: c.generated });
@@ -191,7 +216,7 @@ function ColumnDetails(props: {
             size="small"
             aria-label="STORED / VIRTUAL"
             value={c.generated?.storage ?? 'STORED'}
-            disabled={!c.generated}
+            disabled={!c.generated || readOnly}
             onChange={(e) =>
               c.generated &&
               update(
@@ -211,14 +236,16 @@ function ColumnDetails(props: {
       {inlineFk && (
         <Flash variant="warning" className="note">
           <p>{t('fk.inline')}</p>
-          <Button
-            size="small"
-            onClick={() =>
-              run([{ op: 'fk.makeTableLevel', table: table.name, target: ref(inlineFk) }])
-            }
-          >
-            {t('column.makeFk')}
-          </Button>
+          <EditOnly>
+            <Button
+              size="small"
+              onClick={() =>
+                run([{ op: 'fk.makeTableLevel', table: table.name, target: ref(inlineFk) }])
+              }
+            >
+              {t('column.makeFk')}
+            </Button>
+          </EditOnly>
         </Flash>
       )}
       {(keys.length > 0 || fks.length > 0 || checks.length > 0) && (
@@ -272,13 +299,15 @@ function KeyItem(props: { table: ViewTable; k: ViewKey; run: Run }) {
         ) : (
           <span className="hint">{t('key.inline')}</span>
         )}
-        <IconButton
-          icon={TrashIcon}
-          aria-label={t('key.delete')}
-          size="small"
-          variant="invisible"
-          onClick={() => run([{ op: 'key.delete', table: table.name, target: ref(k) }])}
-        />
+        <EditOnly>
+          <IconButton
+            icon={TrashIcon}
+            aria-label={t('key.delete')}
+            size="small"
+            variant="invisible"
+            onClick={() => run([{ op: 'key.delete', table: table.name, target: ref(k) }])}
+          />
+        </EditOnly>
       </div>
       <ColumnList
         value={k.columns}
@@ -339,21 +368,25 @@ function FkItem(props: {
       {fk.origin === 'column' ? (
         <Flash variant="warning" className="note">
           <p>{t('fk.inline')}</p>
-          <div className="actions">
-            <Button
-              size="small"
-              onClick={() => run([{ op: 'fk.makeTableLevel', table: table.name, target: ref(fk) }])}
-            >
-              {t('column.makeFk')}
-            </Button>
-            <Button
-              size="small"
-              variant="danger"
-              onClick={() => run([{ op: 'fk.delete', table: table.name, target: ref(fk) }])}
-            >
-              {t('key.delete')}
-            </Button>
-          </div>
+          <EditOnly>
+            <div className="actions">
+              <Button
+                size="small"
+                onClick={() =>
+                  run([{ op: 'fk.makeTableLevel', table: table.name, target: ref(fk) }])
+                }
+              >
+                {t('column.makeFk')}
+              </Button>
+              <Button
+                size="small"
+                variant="danger"
+                onClick={() => run([{ op: 'fk.delete', table: table.name, target: ref(fk) }])}
+              >
+                {t('key.delete')}
+              </Button>
+            </div>
+          </EditOnly>
         </Flash>
       ) : (
         <>
@@ -394,19 +427,23 @@ function FkItem(props: {
               }}
             />
           ) : (
-            <div className="actions">
-              <Button size="small" onClick={() => setPairs(pairsOf(table.name, fk))}>
-                {t('fk.editPairs')}
-              </Button>
-              <Button
-                size="small"
-                variant="danger"
-                leadingVisual={TrashIcon}
-                onClick={() => run([{ op: 'fk.delete', table: table.name, target: ref(fk) }])}
-              >
-                {t('key.delete')}
-              </Button>
-            </div>
+            <EditOnly>
+              <div className="actions">
+                <Button size="small" onClick={() => setPairs(pairsOf(table.name, fk))}>
+                  {t('fk.editPairs')}
+                </Button>
+                <Button
+                  size="small"
+                  variant="danger"
+                  leadingVisual={TrashIcon}
+                  onClick={() => run([{ op: 'fk.delete', table: table.name, target: ref(fk) }])}
+                >
+                  {t('key.delete')}
+                </Button>
+                <span className="spacer" />
+                <TalkButton spot={fkSpot(table.name, fk)} />
+              </div>
+            </EditOnly>
           )}
         </>
       )}
@@ -434,13 +471,15 @@ function CheckItem(props: { table: ViewTable; c: ViewCheck; run: Run }) {
         ) : (
           <span className="hint">{t('check.column', { column: c.column ?? '' })}</span>
         )}
-        <IconButton
-          icon={TrashIcon}
-          aria-label={t('key.delete')}
-          size="small"
-          variant="invisible"
-          onClick={() => run([{ op: 'check.delete', table: table.name, target: ref(c) }])}
-        />
+        <EditOnly>
+          <IconButton
+            icon={TrashIcon}
+            aria-label={t('key.delete')}
+            size="small"
+            variant="invisible"
+            onClick={() => run([{ op: 'check.delete', table: table.name, target: ref(c) }])}
+          />
+        </EditOnly>
       </div>
       <EditText
         value={c.expr}
@@ -556,7 +595,9 @@ export function TablePanel(props: {
         title={table.name}
         meta={t('table.line', { line: table.line })}
         onClose={props.onClose}
-      />
+      >
+        <TalkButton spot={tableSpot(table.name)} />
+      </PanelHeader>
       {chosen && (
         <ColumnDetails
           key={chosen.name}
@@ -636,15 +677,17 @@ export function TablePanel(props: {
         {addingCheck ? (
           <NewCheck table={table} run={run} onDone={() => setAddingCheck(false)} />
         ) : (
-          <Button
-            size="small"
-            variant="invisible"
-            leadingVisual={PlusIcon}
-            className="add-link"
-            onClick={() => setAddingCheck(true)}
-          >
-            {t('table.addCheck')}
-          </Button>
+          <EditOnly>
+            <Button
+              size="small"
+              variant="invisible"
+              leadingVisual={PlusIcon}
+              className="add-link"
+              onClick={() => setAddingCheck(true)}
+            >
+              {t('table.addCheck')}
+            </Button>
+          </EditOnly>
         )}
       </section>
 
@@ -658,11 +701,18 @@ export function TablePanel(props: {
       <section className="section">
         <h3 className="section-title">{t('table.sql')}</h3>
         <SqlView sql={table.sql} />
-        <div className="actions">
-          <Button size="small" variant="danger" leadingVisual={TrashIcon} onClick={props.onDelete}>
-            {t('table.delete')}
-          </Button>
-        </div>
+        <EditOnly>
+          <div className="actions">
+            <Button
+              size="small"
+              variant="danger"
+              leadingVisual={TrashIcon}
+              onClick={props.onDelete}
+            >
+              {t('table.delete')}
+            </Button>
+          </div>
+        </EditOnly>
       </section>
     </div>
   );

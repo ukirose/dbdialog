@@ -16,6 +16,7 @@ import type {
 } from './model';
 import { itemText } from './ops';
 import { unquoteIdent } from './sqltext';
+import type { ViewThread } from './threads';
 
 export interface ViewColumn {
   name: string;
@@ -142,6 +143,8 @@ export interface ServerState {
   };
   /** Set when the file cannot be read (deleted, moved). */
   missing: boolean;
+  /** Comments and suggested edits, closed ones too, oldest first. */
+  threads: ViewThread[];
   /** Settings from the command line that the page needs. */
   ui: { lang: 'en' | 'ja' | 'auto' };
 }

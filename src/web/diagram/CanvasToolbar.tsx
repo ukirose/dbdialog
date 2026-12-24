@@ -20,7 +20,8 @@ export function CanvasToolbar(props: {
   showComments: boolean;
   onToggleComments: () => void;
   onFit: () => void;
-  onRelayout: () => void;
+  /** Null in the view mode: moving boxes writes the layout file. */
+  onRelayout: (() => void) | null;
   notation: Notation;
   onNotation: (notation: Notation) => void;
 }) {
@@ -55,14 +56,16 @@ export function CanvasToolbar(props: {
       <Button size="small" variant="invisible" leadingVisual={ScreenFullIcon} onClick={props.onFit}>
         {t('toolbar.fit')}
       </Button>
-      <Button
-        size="small"
-        variant="invisible"
-        leadingVisual={WorkflowIcon}
-        onClick={props.onRelayout}
-      >
-        {t('toolbar.relayout')}
-      </Button>
+      {props.onRelayout && (
+        <Button
+          size="small"
+          variant="invisible"
+          leadingVisual={WorkflowIcon}
+          onClick={props.onRelayout}
+        >
+          {t('toolbar.relayout')}
+        </Button>
+      )}
       <Button
         size="small"
         variant="invisible"

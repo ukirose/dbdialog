@@ -190,6 +190,8 @@ body {
 
 .panel {
   position: relative;
+  /* Its sticky header stays under the menus and cards of the page. */
+  isolation: isolate;
   flex: none;
   max-width: 70vw;
   overflow: hidden;
@@ -295,10 +297,6 @@ body {
   margin: 0;
   color: var(--fgColor-default);
   font: var(--text-title-shorthand-small);
-}
-
-.empty p {
-  margin: 0 0 8px;
 }
 
 /* ---------- Table boxes ---------- */
@@ -1404,6 +1402,231 @@ body {
 
 .is-mono textarea {
   font-family: var(--fontStack-monospace);
+}
+
+/* ---------- Comments and suggested edits ---------- */
+
+.pin {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 22px;
+  height: 18px;
+  padding: 0;
+  color: var(--fgColor-accent);
+  font: inherit;
+  font-size: 11px;
+  font-weight: var(--base-text-weight-semibold);
+  background: var(--bgColor-accent-muted);
+  border: 0;
+  border-radius: 9px 9px 9px 2px;
+  cursor: pointer;
+}
+
+/* The agent had the last word: it is the user's turn. */
+.pin.is-answered {
+  color: var(--fgColor-onEmphasis);
+  background: var(--bgColor-accent-emphasis);
+}
+
+/* On a row the pin takes the place of the "…" (a right-click opens its menu
+   all the same): a box that grew with its pins would run into its lines. */
+.cell-menu {
+  position: relative;
+}
+
+.cell-menu .pin {
+  position: absolute;
+  top: 50%;
+  left: 4px;
+  transform: translateY(-50%);
+}
+
+.cell-menu .pin ~ .row-menu {
+  visibility: visible;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.cell-menu .pin ~ .row-menu:focus-visible {
+  position: relative;
+  z-index: 1;
+  background: var(--bgColor-default);
+  opacity: 1;
+}
+
+/* View mode: what edits is out of sight; the dots stay in place, lines are measured from them. */
+.canvas.is-view .thandle.react-flow__handle,
+.canvas.is-view .row-menu,
+.canvas.is-view .thead-menu,
+.canvas.is-view .tkey-delete {
+  visibility: hidden;
+}
+
+.canvas.is-view .tadd,
+.canvas.is-view .tkey-add,
+.canvas.is-view .tresize {
+  display: none;
+}
+
+.talk-place {
+  position: fixed;
+  pointer-events: none;
+}
+
+.talk {
+  max-height: min(560px, 80vh);
+  padding: 12px;
+  overflow-y: auto;
+  outline: none;
+}
+
+.talk-thread + .talk-thread {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: var(--borderWidth-thin) solid var(--borderColor-muted);
+}
+
+.talk-spot {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  margin-bottom: 8px;
+  color: var(--fgColor-muted);
+  font-size: 12px;
+}
+
+.talk-spot .mono {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.talk-diff {
+  max-height: 200px;
+  margin: 0 0 8px;
+  padding: 4px 0;
+  overflow: auto;
+  font-family: var(--fontStack-monospace);
+  font-size: 11px;
+  line-height: 18px;
+  border: var(--borderWidth-thin) solid var(--borderColor-muted);
+  border-radius: var(--borderRadius-medium);
+}
+
+.talk-diff > div {
+  width: max-content;
+  min-width: 100%;
+  padding: 0 8px;
+  white-space: pre;
+}
+
+.talk-diff .is-add {
+  background: var(--bgColor-success-muted);
+}
+
+.talk-diff .is-del {
+  background: var(--bgColor-danger-muted);
+}
+
+.talk-message {
+  margin-bottom: 8px;
+  padding-left: 8px;
+  border-left: 2px solid var(--borderColor-default);
+}
+
+.talk-message.is-agent {
+  border-left-color: var(--borderColor-accent-emphasis);
+}
+
+.talk-by {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  font-size: 12px;
+  font-weight: var(--base-text-weight-semibold);
+}
+
+.talk-status {
+  color: var(--fgColor-muted);
+  font-weight: normal;
+}
+
+.talk-text {
+  font-size: 13px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.composer {
+  margin-top: 8px;
+}
+
+.composer-foot {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-top: 8px;
+}
+
+.talk-list {
+  margin: 8px 0;
+  padding: 0;
+  list-style: none;
+}
+
+.talk-row {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  width: 100%;
+  padding: 6px 8px;
+  color: var(--fgColor-muted);
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  background: none;
+  border: 0;
+  border-radius: var(--borderRadius-medium);
+  cursor: pointer;
+}
+
+.talk-row:hover {
+  background: var(--control-transparent-bgColor-hover);
+}
+
+.talk-row-icon {
+  flex: none;
+  margin-top: 2px;
+}
+
+.talk-row-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.talk-row-spot,
+.talk-row-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.talk-row-text {
+  color: var(--fgColor-default);
+}
+
+.talk-row-new {
+  flex: none;
+  color: var(--fgColor-accent);
+  font-weight: var(--base-text-weight-semibold);
+}
+
+.talk-closed {
+  margin-top: 8px;
+  color: var(--fgColor-muted);
+  font-size: 12px;
 }
 
 /* ---------- Toast ---------- */
