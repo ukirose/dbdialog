@@ -212,7 +212,7 @@ export const ja: Record<MessageKey, Message> = {
   'fk.exists': 'その外部キーはもうあります。',
   'fk.one': '外部キー',
   'fk.draw': '線を引いて外部キーを作る',
-  'fk.drawing': '参照する先の列へ',
+  'fk.drawing': '外部キー：つなぐ相手の列へ',
   'fk.editPairs': '列の組を直す',
   'newTable.namePlaceholder': '表の名前',
   'newTable.hint': '⌘Enter で作る',

@@ -143,7 +143,7 @@ test('while a line is drawn, it says which foreign key it will write', async ({ 
   await page.mouse.move(x, y);
   await page.mouse.down();
   await page.mouse.move(x + 20, y + 4);
-  await expect(says).toHaveText('To the column it references');
+  await expect(says).toHaveText('Foreign key: drop it on the other column');
   await over('tenants', 'ID');
   await expect(says).toHaveText('Foreign key loans (member_id) → tenants (ID)');
   const [px] = await middle(node(page, 'tenants').locator('.trow[data-column="ID"]'));
