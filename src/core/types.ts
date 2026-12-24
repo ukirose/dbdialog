@@ -81,6 +81,13 @@ const FAMILIES: Record<string, TypeFamily> = {
   set: 'enum',
 };
 
+/** The rest of the types: no rule here compares them. VECTOR came with MySQL 9. */
+const OTHERS = new Set(
+  'bit geometry point linestring polygon multipoint multilinestring multipolygon geometrycollection geomcollection vector'.split(
+    ' ',
+  ),
+);
+
 /** Collation a character set gets when none is named (MySQL 8.0 defaults). */
 const DEFAULT_COLLATION: Record<string, string> = {
   utf8mb4: 'utf8mb4_0900_ai_ci',
@@ -129,6 +136,12 @@ export function typeInfo(c: ColumnDef): TypeInfo {
     charset: charset ? unquote(charset) : null,
     collation,
   };
+}
+
+/** Whether MySQL has a type of this name. */
+export function isType(c: ColumnDef): boolean {
+  const { base } = typeInfo(c);
+  return base in FAMILIES || OTHERS.has(base);
 }
 
 /** DEFAULT CHARSET / COLLATE written in the table options. */

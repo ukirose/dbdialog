@@ -38,11 +38,13 @@ export const fkKey = (table: string, fkId: string) => `${table}\u0000${fkId}`;
 /**
  * Greedy coloring: each foreign key takes the first color that no other
  * foreign key of its two tables uses yet. Inline REFERENCES (ignored by
- * MySQL) get no color; they are drawn as warnings.
+ * MySQL) get no color; they are drawn as warnings. Lines keep the colors they
+ * `had`, so one that comes or goes does not change the others.
  */
 export function assignFkColors(
   tables: ViewTable[],
   colors: number = FK_PALETTE.length,
+  had: Map<string, number> = new Map(),
 ): Map<string, number> {
   const out = new Map<string, number>();
   const used = new Map<string, Set<number>>();
@@ -54,17 +56,32 @@ export function assignFkColors(
     }
     return s;
   };
-  for (const t of tables) {
-    for (const fk of t.foreignKeys) {
-      if (fk.origin !== 'table') continue;
-      const taken = new Set([...usedBy(t.name), ...usedBy(fk.refTable)]);
-      let color = 0;
-      while (taken.has(color) && color < colors) color++;
-      if (color === colors) color = out.size % colors;
-      out.set(fkKey(t.name, fk.id), color);
-      usedBy(t.name).add(color);
-      usedBy(fk.refTable).add(color);
-    }
+  const lines = tables.flatMap((t) =>
+    t.foreignKeys
+      .filter((fk) => fk.origin === 'table')
+      .map((fk) => {
+        // Known by its text too: the ids are numbers, which move up when a key before it goes.
+        const keys = [fkKey(t.name, fk.text), fkKey(t.name, fk.id)];
+        const was = keys.map((key) => had.get(key)).find((color) => color !== undefined);
+        return { keys, ends: [t.name, fk.refTable], was };
+      }),
+  );
+  const free = (line: (typeof lines)[number], color: number) =>
+    !line.ends.some((table) => usedBy(table).has(color));
+  const paint = (line: (typeof lines)[number], color: number) => {
+    for (const key of line.keys) out.set(key, color);
+    for (const table of line.ends) usedBy(table).add(color);
+  };
+  const others = lines.filter((line) => {
+    if (line.was === undefined || !free(line, line.was)) return true;
+    paint(line, line.was);
+    return false;
+  });
+  for (const line of others) {
+    let color = 0;
+    while (color < colors && !free(line, color)) color++;
+    // More lines at a table than there are colors.
+    paint(line, color < colors ? color : (line.was ?? lines.indexOf(line) % colors));
   }
   return out;
 }

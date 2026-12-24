@@ -32,20 +32,26 @@ export function getLang(): Lang {
   return current;
 }
 
+/** The page says which language it is in: kanji are drawn, and read out, by it. */
+function speak(lang: Lang): void {
+  current = lang;
+  if (typeof document !== 'undefined') document.documentElement.lang = lang;
+}
+
 /** Applies the server's default (from --lang) unless this browser chose a language. */
 export function applyDefault(setting: LangSetting): Lang {
-  if (stored() === null) current = setting === 'auto' ? browserLang() : setting;
+  speak(stored() ?? (setting === 'auto' ? browserLang() : setting));
   return current;
 }
 
 /** For this page only, not remembered (the agent view's ?lang=). */
 export function setLangHere(lang: Lang): void {
-  current = lang;
+  speak(lang);
 }
 
 /** A choice made in the toolbar: used now and remembered by this browser. */
 export function chooseLang(lang: Lang): void {
-  current = lang;
+  speak(lang);
   try {
     localStorage.setItem(STORAGE_KEY, lang);
   } catch {

@@ -94,7 +94,14 @@ export type Op =
   | { op: 'check.update'; table: string; target: ItemRef; expr?: string; name?: string | null }
   | { op: 'check.delete'; table: string; target: ItemRef };
 
-export type OpErrorCode = 'not-found' | 'conflict' | 'invalid' | 'referenced' | 'exists';
+export type OpErrorCode =
+  | 'not-found'
+  | 'conflict'
+  | 'invalid'
+  | 'referenced'
+  | 'exists'
+  /** MySQL would refuse the result (refusals.ts); `params.why` is the code of the problem. */
+  | 'impossible';
 
 export class OpError extends Error {
   constructor(

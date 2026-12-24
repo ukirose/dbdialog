@@ -4,8 +4,9 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { extname, join, posix, relative, sep } from 'node:path';
-import type { LayoutRoute, Selection } from '../core/index';
-import { type Op, OpError } from '../core/index';
+import type { Author, LayoutRoute, Selection } from '../core/index';
+import { type Op, OpError, spotFrom } from '../core/index';
+import { wording } from './commands';
 import { isNotation, type LayoutInput } from './layout';
 import type { SchemaFile, State } from './state';
 
@@ -51,9 +52,13 @@ const STATUS: Record<OpError['code'], number> = {
   invalid: 422,
   referenced: 422,
   exists: 422,
+  impossible: 422,
 };
 
 const MAX_BODY = 1024 * 1024;
+
+/** The longest one request waits for a comment; the client asks again. */
+const MAX_WAIT_MS = 60_000;
 
 function send(res: ServerResponse, status: number, body: unknown): void {
   const text = JSON.stringify(body);
@@ -126,6 +131,80 @@ export function createApp(opts: ServerOptions): { server: Server; close: () => v
     res.end(body);
   };
 
+  const answer = (res: ServerResponse, f: () => unknown): void => {
+    try {
+      send(res, 200, f());
+    } catch (e) {
+      if (e instanceof OpError) {
+        // An agent reads the message; the page says it in the language of the user.
+        const message =
+          e.code === 'impossible' ? wording(String(e.params.why), e.params) : e.message;
+        send(res, STATUS[e.code], { error: { code: e.code, message, params: e.params } });
+      } else {
+        send(res, 500, { error: { code: 'internal', message: String(e) } });
+      }
+    }
+  };
+
+  const threads = async (req: IncomingMessage, res: ServerResponse, verb: string) => {
+    let body: Record<string, unknown> = {};
+    try {
+      const parsed: unknown = JSON.parse(await readBody(req));
+      if (parsed && typeof parsed === 'object') body = parsed as Record<string, unknown>;
+    } catch {
+      send(res, 400, { error: { code: 'bad-request', message: 'invalid JSON' } });
+      return;
+    }
+    const text = typeof body.text === 'string' ? body.text.trim() : '';
+    const by: Author = body.by === 'agent' ? 'agent' : 'user';
+    const toAgent = body.send !== false;
+    const id = Number(body.id);
+    const session = typeof body.session === 'string' && body.session ? body.session : '-';
+    const needText = () => {
+      if (!text) throw new OpError('invalid', 'the comment is empty');
+    };
+    switch (verb) {
+      case '':
+        return answer(res, () => {
+          const ops = Array.isArray(body.ops) && body.ops.length > 0 ? (body.ops as Op[]) : null;
+          if (!ops) needText();
+          const spot = spotFrom(body.spot);
+          if (body.spot && !spot) throw new OpError('invalid', 'unknown place for a comment');
+          return file.comment(spot, ops, by, text, toAgent);
+        });
+      case '/chat':
+        return answer(res, () => {
+          needText();
+          const spot = spotFrom(body.spot);
+          if (!spot) throw new OpError('invalid', 'unknown place for a message');
+          return file.chat(spot, text);
+        });
+      case '/reply':
+        return answer(res, () => {
+          needText();
+          return file.reply(id, by, text, toAgent);
+        });
+      case '/resolve':
+        return answer(res, () => file.resolve(id, by, text));
+      case '/apply':
+        return answer(res, () => file.applySuggestion(id));
+      case '/clear':
+        return answer(res, () => file.clearClosed());
+      case '/take': {
+        // What an agent session has not got yet; with `wait` (ms), once there is something.
+        const wait = Math.min(Number(body.wait) || 0, MAX_WAIT_MS);
+        if (wait <= 0) return answer(res, () => file.takeThreads(session, body.all === true));
+        const gone = new AbortController();
+        res.on('close', () => gone.abort());
+        const got = await file.waitThreads(session, wait, gone.signal);
+        if (!gone.signal.aborted) send(res, 200, got);
+        return;
+      }
+      default:
+        send(res, 404, { error: { code: 'not-found', message: 'unknown API' } });
+    }
+  };
+
   const handle = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     if (!allowedHost(req)) {
       res.writeHead(403).end('forbidden host');
@@ -169,17 +248,24 @@ export function createApp(opts: ServerOptions): { server: Server; close: () => v
         send(res, 400, { error: { code: 'bad-request', message: 'expected {"ops": [...]}' } });
         return;
       }
+      const { ops } = body;
+      answer(res, () => file.apply(ops));
+      return;
+    }
+    // Takes an edit back; undoing that is an edit too, with a number of its own.
+    if (req.method === 'POST' && url === '/api/undo') {
+      let id = Number.NaN;
       try {
-        send(res, 200, file.apply(body.ops));
-      } catch (e) {
-        if (e instanceof OpError) {
-          send(res, STATUS[e.code], {
-            error: { code: e.code, message: e.message, params: e.params },
-          });
-        } else {
-          send(res, 500, { error: { code: 'internal', message: String(e) } });
-        }
+        id = Number((JSON.parse(await readBody(req)) as { id?: unknown }).id);
+      } catch {
+        // Not a number: refused below.
       }
+      answer(res, () => file.takeBack(id));
+      return;
+    }
+    // Comments and suggested edits: /api/threads makes one, /api/threads/<verb> goes on with it.
+    if (req.method === 'POST' && url.startsWith('/api/threads')) {
+      await threads(req, res, url.slice('/api/threads'.length));
       return;
     }
     if (req.method === 'PUT' && url === '/api/layout') {

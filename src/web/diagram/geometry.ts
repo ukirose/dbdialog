@@ -7,7 +7,16 @@ import type { Position, ViewColumn, ViewKey, ViewTable } from '../../core/view';
 
 export const HEADER_H = 35;
 export const COMMENT_H = 16;
-export const ROW_H = 26;
+export const ROW_H = 24;
+/**
+ * Boxes and lines move in steps of this. Every row's middle is a multiple of it
+ * below the top of its box (48, or 64 with one line of description, then every
+ * 24; see .thead and .trow), so any two rows can be brought to one height.
+ */
+export const GRID = 8;
+export const toGrid = (n: number) => Math.round(n / GRID) * GRID;
+/** The nearest dot of the background: they are two steps apart, the first one step from 0. */
+export const toDot = (n: number) => 2 * toGrid((n - GRID) / 2) + GRID;
 const KEY_H = 23;
 
 /**
@@ -24,6 +33,32 @@ export function boxRows(t: ViewTable): { key: ViewColumn[]; rest: ViewColumn[] }
     if (c && !key.includes(c)) key.push(c);
   }
   return { key, rest: t.columns.filter((c) => !key.includes(c)) };
+}
+
+/** The box beside another on one side: the nearest, with what is off to the side counted twice. */
+export function boxBeside(
+  boxes: Record<string, { x: number; y: number; width: number; height: number }>,
+  from: string,
+  side: 'left' | 'right' | 'up' | 'down',
+): string | null {
+  const a = boxes[from];
+  if (!a) return null;
+  const across = side === 'left' || side === 'right';
+  const back = side === 'left' || side === 'up' ? -1 : 1;
+  let best: string | null = null;
+  let least = Number.POSITIVE_INFINITY;
+  for (const [name, b] of Object.entries(boxes)) {
+    const dx = b.x + b.width / 2 - a.x - a.width / 2;
+    const dy = b.y + b.height / 2 - a.y - a.height / 2;
+    if (name === from || (across ? dx : dy) * back <= 0) continue;
+    const gapX = Math.max(0, Math.abs(dx) - (a.width + b.width) / 2);
+    const gapY = Math.max(0, Math.abs(dy) - (a.height + b.height) / 2);
+    // Boxes one above the other are not beside each other.
+    if ((across ? gapX : gapY) === 0) continue;
+    const far = across ? gapX + 2 * gapY : gapY + 2 * gapX;
+    if (far < least) [best, least] = [name, far];
+  }
+  return best;
 }
 
 /**

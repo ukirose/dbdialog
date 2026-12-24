@@ -129,6 +129,8 @@ describe('the arrow on a line', () => {
 
   it('moves to the nearest part of the line no box covers', () => {
     expect(visiblePoint('M 0,0 L 100,0', [])).toEqual({ x: 50, y: 0, angle: 0 });
+    // The step between two rows is no place for the arrow: beside it, along the line.
+    expect(visiblePoint('M 0,0 L 100,0 L 100,8 L 200,8', [])?.angle).toBe(0);
     // A box over the middle (30–70, with 6 px kept clear): the nearest free point is x = 22.
     const box = { x: 30, y: -10, width: 40, height: 20 };
     expect(visiblePoint('M 0,0 L 100,0', [box])).toEqual({ x: 22, y: 0, angle: 0 });

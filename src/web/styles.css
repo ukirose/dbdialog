@@ -16,6 +16,12 @@ body {
   font: var(--text-body-shorthand-medium);
 }
 
+/* Browsers give these a font of their own: Arial for a select box, and for code
+   their "monospace", which in Chrome on a Mac is Osaka on a Japanese page. */
+:where(button, input, select, textarea, code) {
+  font-family: inherit;
+}
+
 .mono {
   font-family: var(--fontStack-monospace);
 }
@@ -38,18 +44,29 @@ body {
   color: var(--fgColor-muted);
 }
 
-/* ---------- Top bar ---------- */
+/* ---------- Top bar ----------
+   One line; in a narrow window the buttons go to a second one, together. */
 
 .appbar {
   display: flex;
   flex: none;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--base-size-12);
-  height: 48px;
-  padding: 0 var(--base-size-16);
+  align-content: center;
+  gap: var(--base-size-8) var(--base-size-12);
+  min-height: 48px;
+  padding: 9px var(--base-size-16);
   background: var(--bgColor-default);
   border-bottom: var(--borderWidth-thin) solid var(--borderColor-default);
   white-space: nowrap;
+}
+
+.appbar-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--base-size-8) var(--base-size-12);
+  margin-left: auto;
 }
 
 .appbar-brand {
@@ -111,7 +128,8 @@ body {
 
 .search {
   position: relative;
-  width: min(340px, 28vw);
+  flex: 1 1 180px;
+  max-width: 340px;
   margin-left: var(--base-size-8);
 }
 
@@ -182,19 +200,39 @@ body {
   min-height: 0;
 }
 
+/* It takes the focus after a search; what is chosen shows where the keys act. */
+.canvas:focus {
+  outline: none;
+}
+
 .canvas {
   position: relative;
   flex: 1;
   min-width: 0;
+  container-type: inline-size;
+  isolation: isolate; /* its bar stays under dialogs, menus and comments */
 }
 
 .panel {
   position: relative;
+  /* Its sticky header stays under the menus and cards of the page. */
+  isolation: isolate;
   flex: none;
   max-width: 70vw;
   overflow: hidden;
   background: var(--bgColor-default);
   border-left: var(--borderWidth-thin) solid var(--borderColor-default);
+}
+
+.panel:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+}
+
+.panel-tabs {
+  flex: none;
+  padding: 8px 16px;
+  border-bottom: var(--borderWidth-thin) solid var(--borderColor-default);
 }
 
 .banner {
@@ -229,21 +267,50 @@ body {
   color: var(--fgColor-muted);
 }
 
+.react-flow__minimap.is-idle {
+  visibility: hidden;
+}
+
+/* No room beside the bar: the map goes above it, or away, and the credit to the top. */
+@container (max-width: 960px) {
+  .react-flow__minimap {
+    margin-bottom: 64px;
+  }
+}
+
+@container (max-width: 760px) {
+  .react-flow__panel.react-flow__attribution {
+    top: 0;
+    bottom: auto;
+  }
+}
+
+@container (max-width: 600px) {
+  .react-flow__minimap {
+    display: none;
+  }
+}
+
 .canvas-toolbar {
   position: absolute;
+  right: 0;
   bottom: 16px;
-  left: 50%;
+  left: 0;
   z-index: 5;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
+  justify-content: center;
   gap: 2px;
+  width: fit-content;
+  max-width: calc(100% - 32px);
+  margin: 0 auto;
   padding: 4px;
   white-space: nowrap;
   background: var(--overlay-bgColor);
   border: var(--borderWidth-thin) solid var(--borderColor-default);
   border-radius: var(--borderRadius-large);
   box-shadow: var(--shadow-floating-small);
-  transform: translateX(-50%);
 }
 
 .canvas-toolbar-sep {
@@ -258,7 +325,7 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
-/* A switch of the bar itself (Comments); the notation segments keep Primer's look. */
+/* A switch of the bar itself (Descriptions); the notation segments keep Primer's look. */
 .canvas-toolbar > button[aria-pressed="true"] {
   --button-default-fgColor-rest: var(--fgColor-accent);
   --button-invisible-iconColor-rest: var(--fgColor-accent);
@@ -295,10 +362,6 @@ body {
   margin: 0;
   color: var(--fgColor-default);
   font: var(--text-title-shorthand-small);
-}
-
-.empty p {
-  margin: 0 0 8px;
 }
 
 /* ---------- Table boxes ---------- */
@@ -429,7 +492,7 @@ body {
   grid-template-columns: subgrid;
   grid-column: 1 / -1;
   align-items: center;
-  height: 26px;
+  height: 24px; /* three steps of the grid: geometry.ts */
   border-top: var(--borderWidth-thin) solid var(--borderColor-muted);
 }
 
@@ -473,6 +536,15 @@ body {
   background: var(--bgColor-neutral-muted);
 }
 
+/* While something is made from columns: this one cannot be taken. */
+.trow.is-out {
+  cursor: not-allowed;
+}
+
+.trow.is-out.is-picking:hover {
+  background: none;
+}
+
 .trow.is-picked {
   background: var(--bgColor-accent-muted);
 }
@@ -487,6 +559,10 @@ body {
 
 .cell:empty {
   padding-left: 0;
+}
+
+.trow.is-out > .cell {
+  opacity: 0.35;
 }
 
 .cell-name {
@@ -505,7 +581,7 @@ body {
   text-overflow: ellipsis;
   color: var(--fgColor-muted);
   font-size: 11px;
-  line-height: 26px;
+  line-height: 24px;
 }
 
 .tnode.has-width .cell-comment {
@@ -536,9 +612,19 @@ body {
   visibility: hidden;
 }
 
-.trow:hover .row-menu,
-.row-menu:focus-visible {
+/* In the chosen box Tab goes from "…" to "…"; each shows while it has the focus. */
+:where(.tnode.is-selected) .row-menu {
   visibility: visible;
+  opacity: 0;
+}
+
+.row-menu:focus-visible {
+  opacity: 1;
+}
+
+.trow:hover .row-menu {
+  visibility: visible;
+  opacity: 1;
 }
 
 .cell-input {
@@ -695,7 +781,7 @@ body {
   background: var(--control-transparent-bgColor-hover);
 }
 
-/* The width grip: the bottom-right corner, clear of the rows' connection dots. */
+/* The width grip: the bottom-right corner. */
 .tresize {
   position: absolute;
   right: -4px;
@@ -718,44 +804,79 @@ body {
   content: "";
 }
 
+/* The point where a line ends: the middle of its row, on the edge of the box. */
 .thandle.react-flow__handle {
-  width: 9px;
-  height: 9px;
+  width: 0;
+  height: 0;
   min-width: 0;
   min-height: 0;
-  background: var(--bgColor-default);
-  border: 1.5px solid var(--fgColor-accent);
-  opacity: 0;
-  transition: opacity 0.1s;
-}
-
-.tnode:hover .thandle,
-.canvas.is-connecting .thandle,
-.react-flow__handle.connectingfrom,
-.react-flow__handle.connectingto {
-  opacity: 1;
-}
-
-/* While a line is being drawn, a whole row takes it, not only its dot. */
-.react-flow .trow-drop.react-flow__handle {
-  inset: 0;
-  width: auto;
-  height: auto;
-  min-width: 0;
-  min-height: 0;
-  background: transparent;
   border: 0;
-  border-radius: 0;
-  transform: none;
+}
+
+/* While a foreign key is made, a click on a box names its other end. */
+.canvas.is-connecting .react-flow__node-table {
+  cursor: pointer;
+}
+
+/* Where the menu of a right-click opens. */
+.menu-spot {
+  position: fixed;
+}
+
+/* The right button is held: the whole diagram moves, whatever is under it. */
+.canvas.is-moving .react-flow * {
+  cursor: grabbing;
+}
+
+.line-area {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
   pointer-events: none;
 }
 
-.canvas.is-connecting .react-flow .trow-drop.react-flow__handle {
-  pointer-events: all;
+/* The line to the pointer lies where a chosen line does. */
+.new-line {
+  position: absolute;
+  z-index: 10;
+  overflow: visible;
+  pointer-events: none;
 }
 
-.canvas.is-connecting .trow:hover {
-  background: var(--bgColor-accent-muted);
+.new-line > path {
+  fill: none;
+  stroke-width: 2;
+}
+
+/* Beside the pointer: what a click will write, or why it cannot. */
+.line-preview {
+  --x: 16px;
+  --y: 16px;
+  position: absolute;
+  width: max-content;
+  padding: 6px 8px;
+  color: var(--fgColor-onEmphasis);
+  font-size: 12px;
+  line-height: 1.45;
+  white-space: nowrap;
+  background: var(--bgColor-emphasis);
+  border-radius: var(--borderRadius-medium);
+  box-shadow: var(--shadow-floating-small);
+  transform: translate(var(--x), var(--y));
+  pointer-events: none;
+}
+
+.line-preview svg {
+  vertical-align: -1.5px;
+}
+
+.line-preview.is-left {
+  --x: calc(-100% - 16px);
+}
+
+/* The row that the line ends at is under the pointer. */
+.line-preview.is-up {
+  --y: calc(-100% - 12px);
 }
 
 /* ---------- Marks: icon and text ---------- */
@@ -1300,15 +1421,35 @@ body {
   font-size: 12px;
 }
 
-.help {
+.controls-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+
+.controls-head .section-title {
   margin: 0;
-  padding-left: 20px;
-  color: var(--fgColor-muted);
+}
+
+.controls {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 8px 20px;
+  margin: 0 0 20px;
   font-size: 13px;
 }
 
-.help li + li {
-  margin-top: 4px;
+.controls dt {
+  color: var(--fgColor-muted);
+}
+
+.controls dd {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  align-items: center;
+  margin: 0;
 }
 
 .sql {
@@ -1378,7 +1519,8 @@ body {
 }
 
 .panel-scroll {
-  height: 100%;
+  flex: 1;
+  min-height: 0;
   overflow-y: auto;
 }
 
@@ -1399,6 +1541,370 @@ body {
 
 .is-mono textarea {
   font-family: var(--fontStack-monospace);
+}
+
+/* ---------- Comments and suggested edits ---------- */
+
+/* Several tables framed at once: what adds to one table is out of the way, and
+   a box does not grow while the frame is drawn. */
+.canvas:is(.has-group, :has(.react-flow__selection)) :is(.tadd, .tkey-add) {
+  display: none;
+}
+
+.chat {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.chat-log {
+  flex: 1;
+  min-height: 0;
+  padding: 16px;
+  overflow-y: auto;
+}
+
+.chat-write {
+  flex: none;
+  padding: 12px 16px;
+  border-top: var(--borderWidth-thin) solid var(--borderColor-default);
+}
+
+.chat-about {
+  color: var(--fgColor-muted);
+  font-size: 11px;
+}
+
+.chat-chosen {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+  padding-left: 8px;
+  color: var(--fgColor-accent);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+  background: var(--bgColor-accent-muted);
+  border-radius: var(--borderRadius-medium);
+}
+
+/* An outline while it is open, solid once the agent has answered. */
+.pin {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 22px;
+  height: 18px;
+  padding: 0;
+  color: var(--fgColor-accent);
+  font: inherit;
+  font-size: 11px;
+  font-weight: var(--base-text-weight-semibold);
+  background: var(--bgColor-default);
+  border: var(--borderWidth-thin) solid var(--borderColor-accent-emphasis);
+  border-radius: 9px 9px 9px 2px;
+  cursor: pointer;
+}
+
+/* The agent had the last word: it is the user's turn. */
+.pin.is-answered {
+  color: var(--fgColor-onEmphasis);
+  background: var(--bgColor-accent-emphasis);
+}
+
+/* When the diagram is small it grows out of the box or the row it is in. */
+.pin-place {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  transform-origin: left center;
+}
+
+/* On a row it stands at the right end, with the "…" on its left, over the NULL
+   mark: a box that grew with its pins would run into its lines. */
+.cell-menu {
+  position: relative;
+  width: 30px;
+}
+
+.cell-menu .pin-place {
+  position: absolute;
+  right: 4px;
+  z-index: 1;
+  flex-direction: row-reverse;
+  transform-origin: right center;
+}
+
+.cell-menu .pin ~ .row-menu {
+  background: var(--bgColor-default);
+  box-shadow: -4px 0 4px var(--bgColor-default);
+}
+
+.is-chosen .pin ~ .row-menu {
+  background: linear-gradient(var(--bgColor-accent-muted) 0 0) var(--bgColor-default);
+  box-shadow: none;
+}
+
+.tkey .pin-place {
+  margin-left: auto;
+}
+
+.tkey-delete + .pin-place {
+  margin-left: 0;
+}
+
+/* On no box: beside a line, at the corner of an area, or with its tip on an empty place. */
+.loose-pin {
+  position: absolute;
+  z-index: 1;
+  pointer-events: all;
+  transform: translate(-50%, -50%);
+}
+
+.loose-pin .pin-place {
+  transform-origin: center;
+}
+
+.loose-pin.is-place {
+  transform: translate(0, -100%);
+}
+
+.loose-pin.is-place .pin-place {
+  transform-origin: left bottom;
+}
+
+.appbar button[aria-pressed="true"] {
+  color: var(--fgColor-accent);
+  background: var(--bgColor-accent-muted);
+  border-color: var(--borderColor-accent-emphasis);
+}
+
+/* What a comment is about, or would be. */
+[data-target] {
+  outline: 2px solid var(--borderColor-accent-emphasis);
+  outline-offset: 1px;
+}
+
+.trow[data-target],
+.tkey[data-target],
+.cell[data-target] {
+  background: var(--bgColor-accent-muted);
+}
+
+/* Its neighbors, one above and one below, would hide an outline around it. */
+.trow[data-target],
+.tkey[data-target] {
+  outline-offset: -2px;
+}
+
+g[data-target] {
+  outline: none;
+}
+
+.fk-edge g[data-target] .react-flow__edge-path {
+  stroke-width: 3.5;
+}
+
+::highlight(quote) {
+  background-color: var(--bgColor-attention-muted);
+}
+
+/* The comment mode: the pointer picks what to comment on. */
+.main.is-commenting :is(.canvas, .panel [data-about]),
+.main.is-commenting
+  :is(.canvas, .panel [data-about])
+  :not(.pin, .pin *, .canvas-toolbar *, .react-flow__minimap *) {
+  cursor: crosshair;
+  user-select: none;
+}
+
+.comment-area {
+  position: fixed;
+  z-index: 1;
+  background: color-mix(in srgb, var(--bgColor-accent-emphasis) 10%, transparent);
+  border: 1.5px solid var(--borderColor-accent-emphasis);
+  border-radius: 3px;
+  pointer-events: none;
+}
+
+/* View and comment mode: what edits is out of sight. */
+.canvas.is-view .row-menu,
+.canvas.is-view .thead-menu,
+.canvas.is-view .tkey-delete {
+  visibility: hidden;
+}
+
+.canvas.is-view .tadd,
+.canvas.is-view .tkey-add,
+.canvas.is-view .tresize {
+  display: none;
+}
+
+.talk-place {
+  position: fixed;
+  pointer-events: none;
+}
+
+.talk {
+  max-height: min(560px, 80vh);
+  padding: 12px;
+  overflow-y: auto;
+  outline: none;
+}
+
+.talk-thread + .talk-thread {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: var(--borderWidth-thin) solid var(--borderColor-muted);
+}
+
+.talk-spot {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  margin-bottom: 8px;
+  color: var(--fgColor-muted);
+  font-size: 12px;
+}
+
+.talk-spot .mono {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.talk-diff {
+  max-height: 200px;
+  margin: 0 0 8px;
+  padding: 4px 0;
+  overflow-y: auto;
+  font-family: var(--fontStack-monospace);
+  font-size: 11px;
+  line-height: 18px;
+  border: var(--borderWidth-thin) solid var(--borderColor-muted);
+  border-radius: var(--borderRadius-medium);
+}
+
+/* A long line goes on under itself, not under its sign. */
+.talk-diff > div {
+  padding: 0 8px 0 calc(8px + 2ch);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  text-indent: -2ch;
+}
+
+.talk-diff .is-add {
+  background: var(--bgColor-success-muted);
+}
+
+.talk-diff .is-del {
+  background: var(--bgColor-danger-muted);
+}
+
+.talk-message {
+  margin-bottom: 8px;
+  padding-left: 8px;
+  border-left: 2px solid var(--borderColor-default);
+}
+
+.talk-message.is-agent {
+  border-left-color: var(--borderColor-accent-emphasis);
+}
+
+.talk-by {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  font-size: 12px;
+  font-weight: var(--base-text-weight-semibold);
+}
+
+.talk-status {
+  color: var(--fgColor-muted);
+  font-weight: normal;
+}
+
+.talk-text {
+  font-size: 13px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.composer {
+  margin-top: 8px;
+}
+
+/* Its icon stands under the buttons, not its unseen edge. */
+.talk-new {
+  margin-left: -8px;
+}
+
+.composer-foot {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-top: 8px;
+}
+
+.talk-list {
+  margin: 8px 0;
+  padding: 0;
+  list-style: none;
+}
+
+.talk-row {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  width: 100%;
+  padding: 6px 8px;
+  color: var(--fgColor-muted);
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  background: none;
+  border: 0;
+  border-radius: var(--borderRadius-medium);
+  cursor: pointer;
+}
+
+.talk-row:hover {
+  background: var(--control-transparent-bgColor-hover);
+}
+
+.talk-row-icon {
+  flex: none;
+  margin-top: 2px;
+}
+
+.talk-row-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.talk-row-spot,
+.talk-row-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.talk-row-text {
+  color: var(--fgColor-default);
+}
+
+.talk-row-new {
+  flex: none;
+  color: var(--fgColor-accent);
+  font-weight: var(--base-text-weight-semibold);
+}
+
+.talk-closed {
+  margin-top: 8px;
+  color: var(--fgColor-muted);
+  font-size: 12px;
 }
 
 /* ---------- Toast ---------- */
@@ -1428,10 +1934,6 @@ body {
 .toast .toast-icon {
   flex: none;
   margin-top: 6px;
-}
-
-.toast.is-info .toast-icon {
-  color: var(--fgColor-success);
 }
 
 .toast-text {

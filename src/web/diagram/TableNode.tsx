@@ -6,7 +6,7 @@ import {
   TrashIcon,
   XIcon,
 } from '@primer/octicons-react';
-import { Handle, type Node, type NodeProps, Position } from '@xyflow/react';
+import { Handle, type Node, type NodeProps, Position, useStoreApi } from '@xyflow/react';
 import {
   type KeyboardEvent,
   memo,
@@ -17,9 +17,11 @@ import {
   useState,
 } from 'react';
 import type { Notation, ViewColumn, ViewTable } from '../../core/view';
+import { PinPlace } from '../comments/Pins';
+import { about, columnThing, keyThing, type Pin, tableThing } from '../comments/spots';
 import { t } from '../i18n';
 import { type ColumnValues, type DiagramActions, DiagramContext, type EditField } from './context';
-import { boxRows, listedKeys } from './geometry';
+import { boxRows, listedKeys, toGrid } from './geometry';
 import { allowsNull, ColumnMarks, KeyMark, NullMark, OptionalNote } from './marks';
 import { alternateKeys, columnAlternateKeys, isDependent } from './notation';
 
@@ -33,6 +35,8 @@ export interface TableNodeData extends Record<string, unknown> {
   /** Unrelated to the table or line under the pointer. */
   dim: boolean;
   problems: number;
+  /** Comments and suggestions: where on the box (spots.ts) → its pin. */
+  pins: Record<string, Pin>;
   showComments: boolean;
   /** Tooltips are translated: a new language must re-render the box. */
   lang: string;
@@ -42,6 +46,8 @@ export interface TableNodeData extends Record<string, unknown> {
   editing: { field: EditField; column: string | null } | null;
   /** A new column being typed in this box: after which column (null: at the end). */
   draft: { after: string | null } | null;
+  /** While something is made from columns: those that can be taken. Null: nothing is. */
+  reach: Set<string> | null;
   /** While a key is being made: its kind and the columns picked, in order. */
   picking: { kind: 'unique' | 'index'; columns: string[] } | null;
   /** The column whose details the sidebar shows. */
@@ -203,6 +209,7 @@ function Row(props: {
   if (hl) classes.push('is-hl');
   if (data.chosen === c.name) classes.push('is-chosen');
   if (data.picking) classes.push('is-picking');
+  if (data.reach && !data.reach.has(c.name)) classes.push('is-out');
   if (picked >= 0) classes.push('is-picked');
   const cell = (field: EditField, text: string | null, mono: boolean) =>
     editing === field ? (
@@ -217,25 +224,15 @@ function Row(props: {
       text
     );
   return (
-    // biome-ignore lint/a11y/noStaticElementInteractions: a mouse shortcut; the "…" button of the row opens the same menu
     <div
       className={classes.join(' ')}
       data-column={c.name}
+      {...about(columnThing(tbl.name, c.name))}
       style={hl ? { background: hl } : undefined}
-      onContextMenu={(e) => {
-        e.preventDefault();
-        act.openMenu(e.currentTarget, tbl.name, c.name);
-      }}
     >
-      {/* While a line is being drawn, the whole row takes it. */}
-      <Handle
-        type="target"
-        position={Position.Left}
-        id={`t:${c.name}`}
-        className="trow-drop"
-        isConnectableStart={false}
-      />
+      {/* Where the lines of the column end: nothing to see or to press. */}
       <Handle type="source" position={Position.Left} id={`l:${c.name}`} className="thandle" />
+      <Handle type="source" position={Position.Right} id={`r:${c.name}`} className="thandle" />
       {/* biome-ignore lint/a11y/noStaticElementInteractions: a mouse shortcut; the "…" menu and Tab reach the same edit */}
       <span
         className={`cell cell-name${c.primaryKey ? ' is-pk' : ''}`}
@@ -246,6 +243,7 @@ function Row(props: {
       </span>
       <span className="cell cell-marks">
         <ColumnMarks
+          tbl={tbl}
           c={c}
           colors={data.fkColors[key] ?? []}
           checks={checks}
@@ -256,29 +254,38 @@ function Row(props: {
       {/* biome-ignore lint/a11y/noStaticElementInteractions: a mouse shortcut; the "…" menu and Tab reach the same edit */}
       <span
         className="cell cell-comment"
+        {...(data.showComments && c.comment && about(columnThing(tbl.name, c.name, 'comment')))}
         data-tip-overflow={editing === 'comment' ? undefined : (c.comment ?? undefined)}
         onDoubleClick={() => act.edit(tbl.name, 'comment', c.name)}
       >
         {editing === 'comment' ? cell('comment', c.comment, false) : data.showComments && c.comment}
       </span>
       {/* biome-ignore lint/a11y/noStaticElementInteractions: a mouse shortcut; the "…" menu and Tab reach the same edit */}
-      <span className="cell cell-type" onDoubleClick={() => act.edit(tbl.name, 'type', c.name)}>
+      <span
+        className="cell cell-type"
+        {...about(columnThing(tbl.name, c.name, 'type'))}
+        onDoubleClick={() => act.edit(tbl.name, 'type', c.name)}
+      >
         {cell('type', c.type, true)}
       </span>
-      <span className="cell cell-null">
+      <span
+        className="cell cell-null"
+        {...(allowsNull(c) && about(columnThing(tbl.name, c.name, 'null')))}
+      >
         {allowsNull(c) && (data.notation === 'idef1x' ? <OptionalNote /> : <NullMark />)}
       </span>
       <span className="cell cell-menu">
-        <button
-          type="button"
-          className="icon-button row-menu nodrag"
-          aria-label={t('menu.column', { column: c.name })}
-          onClick={(e) => act.openMenu(e.currentTarget, tbl.name, c.name)}
-        >
-          <KebabHorizontalIcon size={14} />
-        </button>
+        <PinPlace pin={data.pins[`c:${c.name}`]}>
+          <button
+            type="button"
+            className="icon-button row-menu nodrag"
+            aria-label={t('menu.column', { column: c.name })}
+            onClick={(e) => act.openMenu(e.currentTarget, tbl.name, c.name)}
+          >
+            <KebabHorizontalIcon size={14} />
+          </button>
+        </PinPlace>
       </span>
-      <Handle type="source" position={Position.Right} id={`r:${c.name}`} className="thandle" />
     </div>
   );
 }
@@ -299,6 +306,7 @@ function KeysSection(props: {
         // biome-ignore lint/a11y/noStaticElementInteractions: pointing at a key lights up its columns; nothing to activate
         <div
           className="tkey"
+          {...about(keyThing(tbl.name, k))}
           key={`${k.id}:${k.text}`}
           onMouseEnter={() => act.hoverKey(tbl.name, k)}
           onMouseLeave={() => act.hoverKey(tbl.name, null)}
@@ -316,6 +324,7 @@ function KeysSection(props: {
               <TrashIcon size={12} />
             </button>
           )}
+          {data.pins[`k:${k.id}`] && <PinPlace pin={data.pins[`k:${k.id}`]} />}
         </div>
       ))}
       {data.picking ? (
@@ -343,6 +352,15 @@ function KeysSection(props: {
       ) : (
         props.selected && (
           <div className="tkey-add">
+            <button
+              type="button"
+              className="text-button nodrag"
+              data-tip={t('fk.addTip')}
+              onClick={() => act.link(tbl.name, null)}
+            >
+              <PlusIcon size={12} />
+              {t('fk.one')}
+            </button>
             <button
               type="button"
               className="text-button nodrag"
@@ -383,13 +401,26 @@ function draftAnchor(tbl: ViewTable, rest: ViewColumn[], after: string | null): 
 /**
  * A table: one row per column, its cells lined up in columns across the rows,
  * never wrapped (the box grows instead). The primary key columns come first,
- * above a line, as IE and IDEF1X draw an entity. A connection point sits on
- * each side of every row, so lines start at the key itself.
+ * above a line, as IE and IDEF1X draw an entity. Lines run from row to row, so
+ * they start at the key itself.
  */
 export const TableNode = memo(function TableNode({ data, selected }: NodeProps<TableNodeType>) {
   const act = useContext(DiagramContext) as DiagramActions;
   const tbl = data.table;
   const box = useRef<HTMLDivElement>(null);
+
+  // Lines find their rows by the names of the columns. React Flow reads those
+  // again by itself only when the size of the box changes, which a new name may not do.
+  const store = useStoreApi();
+  const names = tbl.columns.map((c) => c.name).join('\0');
+  const read = useRef(names);
+  useEffect(() => {
+    const nodeElement = box.current?.closest<HTMLDivElement>('.react-flow__node');
+    if (read.current === names || !nodeElement) return;
+    read.current = names;
+    const id = tbl.name;
+    store.getState().updateNodeInternals(new Map([[id, { id, nodeElement, force: true }]]));
+  }, [names, tbl.name, store]);
   const classes = ['tnode'];
   // Rounded corners: a dependent entity (the child of an identifying relationship).
   if (isDependent(tbl)) classes.push('is-dependent');
@@ -423,7 +454,7 @@ export const TableNode = memo(function TableNode({ data, selected }: NodeProps<T
     const startW = el.getBoundingClientRect().width / zoom;
     let w = startW;
     const move = (ev: globalThis.PointerEvent) => {
-      w = Math.max(160, startW + (ev.clientX - startX) / zoom);
+      w = toGrid(Math.max(160, startW + (ev.clientX - startX) / zoom));
       el.style.width = `${w}px`;
       el.classList.add('has-width');
     };
@@ -486,6 +517,7 @@ export const TableNode = memo(function TableNode({ data, selected }: NodeProps<T
     <div
       ref={box}
       className={classes.join(' ')}
+      {...about(tableThing(tbl.name))}
       style={data.width ? { width: data.width } : undefined}
     >
       <div className="thead">
@@ -510,6 +542,7 @@ export const TableNode = memo(function TableNode({ data, selected }: NodeProps<T
               {data.problems}
             </span>
           )}
+          {data.pins[''] && <PinPlace pin={data.pins['']} />}
           <button
             type="button"
             className="icon-button thead-menu nodrag"
@@ -533,6 +566,7 @@ export const TableNode = memo(function TableNode({ data, selected }: NodeProps<T
             // biome-ignore lint/a11y/noStaticElementInteractions: a mouse shortcut; the "…" menu and Tab reach the same edit
             <div
               className="thead-comment"
+              {...about(tableThing(tbl.name, 'comment'))}
               onDoubleClick={() => act.edit(tbl.name, 'table-comment')}
             >
               {tbl.comment}

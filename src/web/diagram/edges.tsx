@@ -1,18 +1,13 @@
-import {
-  BaseEdge,
-  type Edge,
-  EdgeLabelRenderer,
-  type EdgeProps,
-  getSmoothStepPath,
-  Position,
-} from '@xyflow/react';
+import { BaseEdge, type Edge, EdgeLabelRenderer, type EdgeProps, Position } from '@xyflow/react';
 import type { LayoutRoute, Notation, ViewForeignKey, ViewTable } from '../../core/view';
+import { PinPlace } from '../comments/Pins';
+import { about, fkThing, type Pin } from '../comments/spots';
 import { t } from '../i18n';
 import { fkColor, fkKey } from './colors';
 import { routeKey } from './elkLayout';
-import { rowCenter } from './geometry';
+import { rowCenter, toGrid } from './geometry';
 import { markerId } from './Markers';
-import { labelPoint, routedPath, visiblePoint } from './pathMid';
+import { labelPoint, routedPath, squarePath, visiblePoint } from './pathMid';
 import { textWidth } from './TableNode';
 
 export interface Box {
@@ -44,6 +39,8 @@ export interface FkEdgeData extends Record<string, unknown> {
   selfPair: boolean;
   /** The one line of its foreign key that shows the label (name, ON DELETE). */
   labeled: boolean;
+  /** The comments on the foreign key, on the line with the label. */
+  pin: Pin | null;
   notation: Notation;
   /** Every box: the arrow and the label go where no box hides them. */
   boxes: Box[];
@@ -70,11 +67,13 @@ export interface Emphasis {
   flow: Set<string> | null;
 }
 
-/** Whether a box is where it was when a route was computed (positions are whole pixels). */
+/** Whether a box is where it was when a route was computed; boxes are shown on the grid. */
 const stayed = (box: Box | undefined, at: [number, number]) =>
-  box !== undefined && Math.abs(box.x - at[0]) < 0.5 && Math.abs(box.y - at[1]) < 0.5;
+  box !== undefined && toGrid(at[0]) === box.x && toGrid(at[1]) === box.y;
 
 const LANE_GAP = 8;
+/** A dashed line: 5 drawn, 4 not. */
+export const DASHED = '5 4';
 /** How far a column's loop to itself reaches out of its box (its curve's control points). */
 const SMALL_LOOP = 22;
 /** Width of a half-width character in a label (.fk-label: 11px monospace). */
@@ -107,6 +106,7 @@ export function buildEdges(
   emphasis: Emphasis,
   routes: Record<string, LayoutRoute> | null = null,
   notation: Notation = 'ie',
+  pins: Map<string, Pin> = new Map(),
 ): FkEdgeType[] {
   const byName = new Map(tables.map((x) => [x.name, x]));
   const all = Object.values(boxes);
@@ -172,9 +172,10 @@ export function buildEdges(
               shift: 0,
               outset: 24,
               active,
-              route: route?.points ?? null,
+              route: route?.points.map(([x, y]) => [toGrid(x), toGrid(y)]) ?? null,
               selfPair: self && col === refCol,
               labeled: false,
+              pin: null,
               notation,
               boxes: all,
             },
@@ -184,7 +185,10 @@ export function buildEdges(
       // The label goes on the first line that is more than a column's loop to itself.
       const own = lines.slice(first);
       const carrier = own.find((l) => !l.edge.data.selfPair) ?? own[0];
-      if (carrier) carrier.edge.data.labeled = true;
+      if (carrier) {
+        carrier.edge.data.labeled = true;
+        carrier.edge.data.pin = pins.get(key) ?? null;
+      }
     }
   }
 
@@ -265,7 +269,7 @@ function Line(props: {
   }
   // Solid: an identifying relationship (the foreign key is in the child's
   // primary key). Dashed: a non-identifying one. Dotted: ignored by MySQL.
-  const dash = ignored ? '1 4' : card.identifying ? undefined : '5 4';
+  const dash = ignored ? '1 4' : card.identifying ? undefined : DASHED;
   const text = d.active && d.labeled ? labelText(d.fk) : '';
   // The arrow (from the child to the parent: the way the key points) goes where
   // no box covers the line; the label where all of it stays clear of the boxes,
@@ -275,37 +279,49 @@ function Line(props: {
   const at = props.label ?? (text ? labelPoint(props.path, d.boxes, half) : null);
   // IDEF1X writes "Z" beside the dot when the child has one row at most.
   const zero = idef && !bare && card.child === 'zeroOrOne';
+  // Beside the arrow, or where the label of a loop would be.
+  const beside = spot && (Math.abs(spot.angle % 180) === 90 ? { x: 18, y: 0 } : { x: 0, y: -16 });
+  const pinAt = spot && beside ? { x: spot.x + beside.x, y: spot.y + beside.y } : props.label;
   return (
     <>
-      <BaseEdge
-        id={props.id}
-        path={props.path}
-        {...ends}
-        interactionWidth={12}
-        style={{
-          stroke: stroke(d),
-          strokeDasharray: dash,
-          strokeLinecap: ignored ? 'round' : undefined,
-        }}
-      />
-      {!bare && spot && (
-        <path
-          className="fk-dir"
-          d="M -4 -4.5 L 2.5 0 L -4 4.5"
-          transform={`translate(${spot.x} ${spot.y}) rotate(${spot.angle})`}
-          style={{ stroke: stroke(d) }}
+      <g {...about(fkThing(d.table, d.fk))}>
+        <BaseEdge
+          id={props.id}
+          path={props.path}
+          {...ends}
+          interactionWidth={12}
+          style={{
+            stroke: stroke(d),
+            strokeDasharray: dash,
+            strokeLinecap: ignored ? 'round' : undefined,
+          }}
         />
-      )}
-      {zero && (
-        <text
-          className="fk-card"
-          x={props.start.x + props.start.dir * 13}
-          y={props.start.y - 7}
-          textAnchor="middle"
-          style={{ fill: stroke(d) }}
-        >
-          Z
-        </text>
+        {!bare && spot && (
+          <path
+            className="fk-dir"
+            d="M -4 -4.5 L 2.5 0 L -4 4.5"
+            transform={`translate(${spot.x} ${spot.y}) rotate(${spot.angle})`}
+            style={{ stroke: stroke(d) }}
+          />
+        )}
+        {zero && (
+          <text
+            className="fk-card"
+            x={props.start.x + props.start.dir * 13}
+            y={props.start.y - 7}
+            textAnchor="middle"
+            style={{ fill: stroke(d) }}
+          >
+            Z
+          </text>
+        )}
+      </g>
+      {d.pin && pinAt && (
+        <EdgeLabelRenderer>
+          <div className="loose-pin" style={{ left: pinAt.x, top: pinAt.y }}>
+            <PinPlace pin={d.pin} />
+          </div>
+        </EdgeLabelRenderer>
       )}
       {text && at && (
         <EdgeLabelRenderer>
@@ -337,30 +353,16 @@ export function FkEdge(props: EdgeProps<FkEdgeType>) {
     y: props.targetY,
     dir: props.targetPosition === Position.Left ? -1 : 1,
   };
-  const routed =
-    d.route &&
-    routedPath(
-      d.route,
-      { x: props.sourceX, y: props.sourceY },
-      { x: props.targetX, y: props.targetY },
-    );
-  if (routed) return <Line id={props.id} path={routed} d={d} start={start} end={end} />;
-  const facing = props.sourcePosition !== props.targetPosition;
-  const [path] = getSmoothStepPath({
-    sourceX: props.sourceX,
-    sourceY: props.sourceY,
-    sourcePosition: props.sourcePosition,
-    targetX: props.targetX,
-    targetY: props.targetY,
-    targetPosition: props.targetPosition,
-    borderRadius: 8,
-    offset: facing ? 20 : d.outset,
-    centerX: facing ? (props.sourceX + props.targetX) / 2 + d.shift : undefined,
-  });
+  // Halfway between two boxes; around the right of them when they overlap.
+  const x =
+    start.dir !== end.dir
+      ? toGrid((start.x + end.x) / 2 + d.shift)
+      : toGrid(Math.max(start.x * start.dir, end.x * start.dir) + d.outset) * start.dir;
+  const path = (d.route && routedPath(d.route, start, end)) || squarePath(start, end, x);
   return <Line id={props.id} path={path} d={d} start={start} end={end} />;
 }
 
-/** A foreign key to its own table, drawn as a loop on the right of the box. */
+/** A foreign key to its own table: around the right of the box. */
 export function SelfLoopEdge(props: EdgeProps<FkEdgeType>) {
   const d = props.data;
   if (!d) return null;
@@ -375,16 +377,15 @@ export function SelfLoopEdge(props: EdgeProps<FkEdgeType>) {
       <Line id={props.id} path={path} d={d} start={start} end={end} label={{ x: x + r + 2, y }} />
     );
   }
-  const out = Math.max(sourceX, targetX) + d.outset;
-  const path = `M ${sourceX} ${sourceY} C ${out} ${sourceY}, ${out} ${targetY}, ${targetX} ${targetY}`;
+  const x = toGrid(Math.max(sourceX, targetX) + d.outset);
   return (
     <Line
       id={props.id}
-      path={path}
+      path={squarePath(start, end, x)}
       d={d}
       start={start}
       end={end}
-      label={{ x: out - 6, y: (sourceY + targetY) / 2 }}
+      label={{ x, y: (sourceY + targetY) / 2 }}
     />
   );
 }

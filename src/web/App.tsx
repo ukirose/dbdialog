@@ -1,6 +1,8 @@
 import {
   AlertIcon,
   CheckCircleIcon,
+  CommentDiscussionIcon,
+  CommentIcon,
   DatabaseIcon,
   DotFillIcon,
   PlusIcon,
@@ -11,24 +13,32 @@ import {
   TableIcon,
   XIcon,
 } from '@primer/octicons-react';
-import { AnchoredOverlay, Button, Flash, IconButton, Select, useConfirm } from '@primer/react';
+import {
+  AnchoredOverlay,
+  Button,
+  Flash,
+  IconButton,
+  SegmentedControl,
+  Select,
+  useConfirm,
+  VisuallyHidden,
+} from '@primer/react';
 import {
   Background,
   BackgroundVariant,
-  type Connection,
   ConnectionMode,
   type EdgeMouseHandler,
-  MiniMap,
   type NodeMouseHandler,
-  type OnNodeDrag,
   ReactFlow,
   ReactFlowProvider,
+  SelectionMode,
   useNodesState,
   useReactFlow,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import { type PointerEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ColumnSpec, Op } from '../core/ops';
+import { type ThreadMessage, type ThreadSpot, type ViewThread, WHOLE } from '../core/threads';
 import type {
   ApiError,
   LayoutRoute,
@@ -36,13 +46,38 @@ import type {
   Position,
   ViewDiagnostic,
   ViewKey,
+  ViewSchema,
   ViewTable,
 } from '../core/view';
-import { saveLayout, saveNotation, saveSelection, sendOps, useServerState } from './api';
-import { BoxMenu, type MenuTarget } from './diagram/BoxMenu';
+import {
+  type OpResult,
+  saveLayout,
+  saveNotation,
+  saveSelection,
+  sendOps,
+  talk,
+  undoEdit,
+  useServerState,
+} from './api';
+import { Chat } from './comments/Chat';
+import { CommentMode } from './comments/CommentMode';
+import { type Mode, ModeMenu, ReadOnly, storedMode, storeMode } from './comments/mode';
+import { LoosePins } from './comments/Pins';
+import {
+  columnThing,
+  fkThing,
+  on,
+  pinsOf,
+  spotText,
+  tableThing,
+  threadsAt,
+} from './comments/spots';
+import { TalkCard, type ThreadActions, ThreadList } from './comments/Threads';
+import { elementsOf, mark, markQuotes } from './comments/targets';
 import { CanvasToolbar } from './diagram/CanvasToolbar';
 import { assignFkColors, fkKey, fkMuted } from './diagram/colors';
 import { type DiagramActions, DiagramContext, type EditField } from './diagram/context';
+import { DiagramMenu, type MenuTarget } from './diagram/DiagramMenu';
 import {
   type Box,
   buildEdges,
@@ -52,15 +87,42 @@ import {
   SelfLoopEdge,
 } from './diagram/edges';
 import { elkLayout, type Measured } from './diagram/elkLayout';
-import { autoLayout, nodeSize, placeNew, rowCenter } from './diagram/geometry';
+import {
+  autoLayout,
+  boxBeside,
+  boxRows,
+  GRID,
+  nodeSize,
+  placeNew,
+  rowCenter,
+  toGrid,
+} from './diagram/geometry';
+import { LinePreview, usePointer } from './diagram/LinePreview';
 import { Markers } from './diagram/Markers';
 import { NewTableNode, type NewTableNodeType } from './diagram/NewTableNode';
+import { OverviewMap } from './diagram/OverviewMap';
+import { useRightButton } from './diagram/rightButton';
 import { TableNode, type TableNodeType } from './diagram/TableNode';
-import { inferForeignKey } from './fkInference';
+import { type Pointing, storedPointing, storePointing, useWheelZoom } from './diagram/wheel';
+import { fkText, type LineEnd } from './fkInference';
+import { type Places, type Step, useHistory } from './history';
 import { applyDefault, chooseLang, getLang, type Lang, t } from './i18n';
+import { type Side, useKeys } from './keys';
+import { opsOf } from './newColumn';
 import { TypeOptions } from './panel/controls';
 import { Help, Overview } from './panel/Overview';
 import { TablePanel } from './panel/TablePanel';
+import {
+  addedTo,
+  isKey,
+  type JoinEnd,
+  joinOf,
+  possibleEnds,
+  problemOf,
+  sourceAround,
+  tablesWith,
+  why,
+} from './possible';
 import { Search } from './Search';
 import type { Hit } from './schemaSearch';
 import { TipLayer } from './Tip';
@@ -68,7 +130,11 @@ import { valueFlow } from './valueFlow';
 
 const nodeTypes = { table: TableNode, newTable: NewTableNode };
 const edgeTypes = { fk: FkEdge, selfLoop: SelfLoopEdge };
-const FIT = { padding: 0.15, duration: 300 };
+/** Room around the whole diagram: at the bottom, for the bar, which has more lines in a narrow window. */
+const around = (canvas: HTMLElement | null) => {
+  const bar = canvas?.querySelector('.canvas-toolbar')?.clientHeight ?? 0;
+  return { x: 0.15, top: 0.15, bottom: `${bar + 32}px` } as const;
+};
 /** The id of the box of a table being written; no table name can contain U+0000. */
 const NEW_TABLE = '\u0000new table';
 type AnyNode = TableNodeType | NewTableNodeType;
@@ -85,6 +151,21 @@ interface Toast {
   tone: 'error' | 'info';
   action?: { label: string; run: () => void };
 }
+
+const NO_SCHEMA: ViewSchema = {
+  file: '',
+  version: 0,
+  tables: [],
+  diagnostics: [],
+  otherStatements: [],
+};
+
+const TOWARDS: Record<Side, [number, number]> = {
+  left: [-1, 0],
+  right: [1, 0],
+  up: [0, -1],
+  down: [0, 1],
+};
 
 const SIDEBAR_KEY = 'dbdialog.sidebarWidth';
 const SIDEBAR_DEFAULT = 380;
@@ -143,6 +224,7 @@ function diagText(d: ViewDiagnostic): string {
 function errorText(e: ApiError): string {
   if (e.code === 'conflict' || e.code === 'not-found' || e.code === 'network')
     return t(`error.${e.code}`);
+  if (e.code === 'impossible') return t(`diag.${e.params?.why}`, e.params);
   if (e.code === 'invalid' || e.code === 'referenced' || e.code === 'exists')
     return t(`error.${e.code}`, { message: e.message });
   return t('error.other', { message: e.message });
@@ -160,9 +242,22 @@ function Diagram() {
   }, [uiLang]);
   const [selected, setSelected] = useState<string | null>(null);
   const [chosen, setChosen] = useState<string | null>(null);
+  /** Several tables, framed with Shift and a drag; only while none is chosen by itself. */
+  const [group, setGroup] = useState<string[]>([]);
+  /** While they are being framed, the diagram itself keeps what is in the frame. */
+  const framing = useRef(false);
   const [focusFk, setFocusFk] = useState<{ table: string; fkId: string } | null>(null);
   const [hover, setHover] = useState<Hover>(null);
-  const [connecting, setConnecting] = useState(false);
+  /**
+   * A foreign key being made: what it starts from, and what the pointer is on;
+   * a click there writes it. `single`: with Alt, of that one column only.
+   */
+  const [linking, setLinking] = useState<{
+    from: JoinEnd;
+    to: JoinEnd | null;
+    single: boolean;
+    clicked?: boolean;
+  } | null>(null);
   const [editing, setEditing] = useState<{
     table: string;
     field: EditField;
@@ -175,14 +270,40 @@ function Diagram() {
     columns: string[];
   } | null>(null);
   const [newTableAt, setNewTableAt] = useState<Position | null>(null);
-  const [menu, setMenu] = useState<MenuTarget | null>(null);
+  /** The open menu; `id` tells it from one opened before, elsewhere. */
+  const [menu, setMenu] = useState<{ id: number; target: MenuTarget } | null>(null);
   const menuAnchor = useRef<HTMLElement | null>(null);
+  /** Where the menu of a right-click opens. */
+  const menuSpot = useRef<HTMLSpanElement>(null);
+  const pointer = usePointer();
   const [widths, setWidths] = useState<Record<string, number | null>>({});
   const [toast, setToast] = useState<Toast | null>(null);
+  const [mode, setMode] = useState<Mode>(storedMode);
+  const viewing = mode === 'view';
+  /** The open card: some threads, or a new comment. */
+  const [card, setCard] = useState<{
+    at: DOMRect;
+    /** What it was opened from: a pin, a row of the list, a button. */
+    from: HTMLElement | null;
+    spot: ThreadSpot;
+    /** The threads it opened with, which stay on it when the agent closes them. */
+    ids: number[];
+    compose: boolean;
+  } | null>(null);
+  /** The comment mode: a click or a drag says what to comment on. */
+  const [commenting, setCommenting] = useState(false);
+  /** Counts suggestions: the sidebar's fields go back to what the file says after each. */
+  const [suggested, setSuggested] = useState(0);
   const [showComments, setShowComments] = useState(true);
   const [helpOpen, setHelpOpen] = useState(false);
+  const [pointing, setPointing] = useState<Pointing>(() => storedPointing() ?? 'mouse');
+  const changePointing = useCallback((next: Pointing) => {
+    setPointing(next);
+    storePointing(next);
+  }, []);
   const [sidebarWidth, setSidebarWidth] = useState(storedSidebarWidth);
   const [sidebarOpen, setSidebarOpen] = useState(storedSidebarOpen);
+  const [tab, setTab] = useState<'details' | 'chat'>('details');
   const setSidebar = useCallback((open: boolean) => {
     setSidebarOpen(open);
     try {
@@ -201,10 +322,28 @@ function Diagram() {
   const [localRoutes, setLocalRoutes] = useState<Record<string, LayoutRoute> | null>(null);
   /** Where tables written from the diagram go, until the server's layout has them. */
   const pendingPos = useRef<Record<string, Position>>({});
-  const altDown = useRef(false);
   const canvas = useRef<HTMLDivElement>(null);
+  const main = useRef<HTMLElement>(null);
   const tables = useMemo(() => state?.schema.tables ?? [], [state]);
-  const colors = useMemo(() => assignFkColors(tables), [tables]);
+
+  // The foreign key that a click would make now, and the diagram with it.
+  const made = useMemo(
+    () =>
+      state && linking?.to ? joinOf(state.schema, linking.from, linking.to, linking.single) : null,
+    [state, linking],
+  );
+  // As text: from row to row of one table, it is often the same one.
+  const plan = made?.ok ? JSON.stringify(opsOf(made)) : null;
+  const trial = useMemo(
+    () => (state && plan ? tablesWith(state.schema, JSON.parse(plan)) : null),
+    [state, plan],
+  );
+  const shown = trial?.tables ?? tables;
+  const painted = useRef<Map<string, number>>(new Map());
+  const colors = useMemo(() => {
+    painted.current = assignFkColors(shown, undefined, painted.current);
+    return painted.current;
+  }, [shown]);
 
   useEffect(() => {
     if (state) document.title = `DBdialog — ${state.schema.file}`;
@@ -217,31 +356,183 @@ function Diagram() {
     if (focusFk && !has(focusFk.table)) setFocusFk(null);
     if (colDraft && !has(colDraft.table)) setColDraft(null);
     if (picking && !has(picking.table)) setPicking(null);
-  }, [tables, selected, focusFk, colDraft, picking]);
+    if (linking && !has(linking.from.table)) setLinking(null);
+  }, [tables, selected, focusFk, colDraft, picking, linking]);
 
-  // Alt (Option) while dropping a line: a foreign key of that one column only.
-  useEffect(() => {
-    const key = (e: KeyboardEvent) => {
-      altDown.current = e.altKey;
-    };
-    const reset = () => {
-      altDown.current = false;
-    };
-    window.addEventListener('keydown', key);
-    window.addEventListener('keyup', key);
-    window.addEventListener('blur', reset);
-    return () => {
-      window.removeEventListener('keydown', key);
-      window.removeEventListener('keyup', key);
-      window.removeEventListener('blur', reset);
-    };
+  const modeRef = useRef(mode);
+  modeRef.current = mode;
+  const changeMode = (next: Mode) => {
+    setMode(next);
+    storeMode(next);
+    if (next !== 'view') {
+      // A notation tried out while viewing was not saved.
+      if (viewing) setPickedNotation(null);
+      return;
+    }
+    setEditing(null);
+    setColDraft(null);
+    setPicking(null);
+    setLinking(null);
+    setNewTableAt(null);
+    setMenu(null);
+    setCard(null);
+    setCommenting(false);
+  };
+  const toggleCommenting = useCallback(() => {
+    setHover(null);
+    setLinking(null);
+    setEditing(null);
+    setPicking(null);
+    setCard(null);
+    setCommenting((v) => !v && modeRef.current !== 'view');
   }, []);
+  const cardOpen = card !== null;
+
+  const threads = useMemo(() => state?.threads ?? [], [state]);
+  /** The threads the open card shows. */
+  const cardThreads = useMemo(
+    () => threads.filter((x) => card?.ids.includes(x.id)),
+    [card, threads],
+  );
+  const chat = threads.findLast((x) => x.chat && !x.closed) ?? null;
+  const chatShown = tab === 'chat' && sidebarOpen;
+  const chatShownRef = useRef(chatShown);
+  chatShownRef.current = chatShown;
+  const pins = useMemo(() => pinsOf(tables, viewing ? [] : threads), [tables, threads, viewing]);
+  const placesOf = (names: string[]): Places =>
+    Object.fromEntries(
+      names.flatMap((name) => {
+        const at = flow.getNode(name)?.position;
+        return at ? [[name, { x: at.x, y: at.y, w: widthOf(name) ?? 0 }]] : [];
+      }),
+    );
+  const place = async (places: Places, lines?: Record<string, LayoutRoute>) => {
+    clearTimeout(nudged.current.save);
+    nudged.current.names = '';
+    setNodes((prev) =>
+      prev.map((n) => {
+        const to = places[n.id];
+        return to ? { ...n, position: { x: to.x, y: to.y } } : n;
+      }),
+    );
+    const w = Object.entries(places).map(([name, p]) => [name, p.w || null]);
+    setWidths((had) => ({ ...had, ...Object.fromEntries(w) }));
+    if (lines) setLocalRoutes(lines);
+    const saved = await saveLayout(places, lines);
+    if (saved) setState(saved);
+  };
+  const [history, can] = useHistory(async (step) => {
+    if (step.kind === 'layout') {
+      const back: Step = {
+        kind: 'layout',
+        places: placesOf(Object.keys(step.places)),
+        ...(step.routes && { routes: routes ?? {} }),
+      };
+      await place(step.places, step.routes);
+      return back;
+    }
+    const r = step.kind === 'edit' ? await undoEdit(step.id) : await talk.resolve(step.id);
+    if (!r.ok) {
+      const later = r.error.code === 'network';
+      setToast({ text: later ? errorText(r.error) : t('undo.blocked'), tone: 'error' });
+      return later ? 'later' : null;
+    }
+    setToast(null);
+    setState(r.state);
+    return step.kind === 'edit' && r.state.edit !== undefined
+      ? { kind: 'edit', id: r.state.edit }
+      : null;
+  });
+  /** Something done that ⌘Z takes back, and so does the button beside `text`, if given. */
+  const done = useCallback(
+    (step: Step, text?: string) => {
+      history.remember(step);
+      if (text)
+        setToast({
+          text,
+          tone: 'info',
+          action: { label: t('common.undo'), run: () => history.undo(step) },
+        });
+    },
+    [history],
+  );
+
+  const threadActions = useMemo<ThreadActions>(() => {
+    const took = (r: OpResult) => {
+      if (r.ok) setState(r.state);
+      else setToast({ text: errorText(r.error), tone: 'error' });
+      return r.ok;
+    };
+    /** Written: the card has done its work. */
+    const written = (r: OpResult) => {
+      if (r.ok) setCard(null);
+      return took(r);
+    };
+    return {
+      create: async (spot, text, send) => written(await talk.create(spot, text, send)),
+      reply: async (id, text, send) => written(await talk.reply(id, text, send)),
+      chat: (spot) => async (text) => took(await talk.chat(spot, text)),
+      resolve: async (id) => took(await talk.resolve(id)),
+      apply: async (id) => {
+        const r = await history.inTurn(async () => {
+          const answer = await talk.apply(id);
+          if (answer.ok && answer.state.edit !== undefined)
+            done({ kind: 'edit', id: answer.state.edit });
+          return answer;
+        });
+        return took(r);
+      },
+      clear: async () => took(await talk.clear()),
+    };
+  }, [setState, done, history]);
+
+  // What the agent says shows at once, also when it closes the thread with it:
+  // on the open card, or else in a notice.
+  const heard = useRef<number | null>(null);
+  const onCard = useRef<number[]>([]);
+  onCard.current = cardThreads.map((x) => x.id);
+  useEffect(() => {
+    if (!state) return;
+    const last = threads
+      .flatMap((x) => x.messages.filter((m) => m.by === 'agent').map((m) => ({ x, m })))
+      .reduce<{ x: ViewThread; m: ThreadMessage } | null>(
+        (a, b) => (a && a.m.at >= b.m.at ? a : b),
+        null,
+      );
+    const before = heard.current;
+    heard.current = Math.max(before ?? 0, last?.m.at ?? 0);
+    if (before === null || !last || last.m.at <= before) return;
+    if (modeRef.current === 'view' || onCard.current.includes(last.x.id)) return;
+    if (last.x.chat && chatShownRef.current) return;
+    const spot = last.x.chat ? t('chat.title') : spotText(last.x.spot);
+    setToast({
+      text: t('talk.said', { spot, text: last.m.text }),
+      tone: 'info',
+    });
+  }, [state, threads]);
 
   const run = useCallback(
-    async function runOps(ops: Op[], cascade?: Op[]): Promise<boolean> {
-      const r = await sendOps(ops);
+    async function runOps(ops: Op[], cascade?: Op[], says?: string): Promise<boolean> {
+      const how = modeRef.current;
+      if (how === 'view') return false;
+      const r = await history.inTurn(async () => {
+        const answer = how === 'suggest' ? await talk.suggest(ops) : await sendOps(ops);
+        if (!answer.ok) return answer;
+        if (how === 'suggest') {
+          const id = answer.state.threads.at(-1)?.id;
+          if (id !== undefined) done({ kind: 'suggestion', id }, t('suggest.made'));
+        } else if (answer.state.edit !== undefined) {
+          const deletes = ops.some((op) => op.op.endsWith('.delete'));
+          done(
+            { kind: 'edit', id: answer.state.edit },
+            says ?? (deletes ? t('undo.deleted') : undefined),
+          );
+        }
+        return answer;
+      });
       if (r.ok) {
         setState(r.state);
+        if (how === 'suggest') setSuggested((n) => n + 1);
         return true;
       }
       if (
@@ -259,7 +550,7 @@ function Diagram() {
       setToast({ text: errorText(r.error), tone: 'error' });
       return false;
     },
-    [setState, confirmDialog],
+    [setState, confirmDialog, done, history],
   );
 
   const widthOf = useCallback(
@@ -268,8 +559,8 @@ function Diagram() {
     [widths, state],
   );
 
-  // The foreign key being pointed at: a hovered line wins over the chosen one.
-  const pointed = hover?.kind === 'fk' ? hover : focusFk;
+  // The foreign key being pointed at: one being made, then a hovered line, then the chosen one.
+  const pointed = trial ?? (hover?.kind === 'fk' ? hover : focusFk);
 
   // The selection, for the agent the user talks to (dbdialog hook): a table, a
   // column of it, or one of its foreign keys.
@@ -300,6 +591,7 @@ function Diagram() {
   const changeNotation = useCallback(
     async (n: Notation) => {
       setPickedNotation(n);
+      if (modeRef.current === 'view') return; // Only on this page: viewing writes nothing.
       const saved = await saveNotation(n);
       if (saved) setState(saved);
     },
@@ -307,17 +599,38 @@ function Diagram() {
   );
 
   // The chosen column's values, followed through foreign keys across tables.
+  const linkFrom = linking?.from ?? null;
   const flowOf = useMemo(
-    () => (selected && chosen ? valueFlow(tables, selected, chosen) : null),
-    [tables, selected, chosen],
+    () => (selected && chosen && !linkFrom ? valueFlow(tables, selected, chosen) : null),
+    [tables, selected, chosen, linkFrom],
   );
   const flowTables = useMemo(() => new Set(flowOf?.columns.map((c) => c.table)), [flowOf]);
+
+  // While a foreign key is being made: the columns it can end at.
+  const ends = useMemo(
+    () => (linkFrom && state ? possibleEnds(state.schema, linkFrom) : null),
+    [linkFrom, state],
+  );
+
+  // While the columns of a key are picked: those that can be in it.
+  const keyable = useMemo(() => {
+    const x = picking && tables.find((y) => y.name === picking.table);
+    if (!x) return null;
+    const key = (column: string): Op => ({
+      op: 'key.add',
+      table: x.name,
+      kind: picking.kind,
+      columns: [column],
+    });
+    const can = x.columns.map((c) => c.name).filter((c) => !problemOf(x.sql, [key(c)]));
+    return new Map([[x.name, new Set(can)]]);
+  }, [picking, tables]);
 
   // While the pointer is over a table or a line, everything unrelated to it fades.
   // A chosen column's flow is not undone by pointing at a table (the pointer is
   // usually still on the box just clicked); pointing at a line still is.
   const spot = useMemo(() => {
-    if (!hover || hover.kind === 'key' || connecting) return null;
+    if (!hover || hover.kind === 'key' || linkFrom) return null;
     if (flowOf && hover.kind === 'table') return null;
     const names = new Set<string>();
     const fks = new Set<string>();
@@ -335,7 +648,7 @@ function Diagram() {
     }
     if (hover.kind === 'table') names.add(hover.name);
     return { names, fks };
-  }, [hover, connecting, tables, flowOf]);
+  }, [hover, linkFrom, tables, flowOf]);
 
   // Turn the server state into boxes, keeping the positions the boxes already have.
   useEffect(() => {
@@ -346,7 +659,7 @@ function Diagram() {
     }
     const fkColorsOf = (name: string): Record<string, number[]> => {
       const out: Record<string, number[]> = {};
-      const x = tables.find((u) => u.name === name);
+      const x = shown.find((u) => u.name === name);
       for (const fk of x?.foreignKeys ?? []) {
         const color = colors.get(fkKey(name, fk.id));
         if (color === undefined) continue;
@@ -368,7 +681,7 @@ function Diagram() {
           if (c.table === name) out[lower(c.column)] = 'var(--bgColor-accent-muted)';
       }
       if (!pointed) return out;
-      const owner = tables.find((x) => x.name === pointed.table);
+      const owner = shown.find((x) => x.name === pointed.table);
       const fk = owner?.foreignKeys.find((f) => f.id === pointed.fkId);
       if (!fk) return out;
       const color = colors.get(fkKey(pointed.table, fk.id));
@@ -376,6 +689,13 @@ function Diagram() {
       if (name === pointed.table) for (const c of fk.columns) out[lower(c)] = bg;
       if (name === fk.refTable) for (const c of fk.refColumns) out[lower(c)] = bg;
       return out;
+    };
+    const reach = (name: string): Set<string> | null => {
+      if (!ends || !linkFrom) return keyable?.get(name) ?? null;
+      const can = new Set(ends.get(name));
+      if (name === linkFrom.table && linkFrom.column) can.add(linkFrom.column);
+      if (name === trial?.table) for (const c of trial.columns) can.add(c);
+      return can;
     };
     setNodes((prev) => {
       const prevById = new Map(prev.map((n) => [n.id, n]));
@@ -399,13 +719,16 @@ function Diagram() {
         if (firstLayout.current === 'pending' && tables.length > 0) firstLayout.current = 'auto';
       } else if (Object.keys(placed).length < tables.length)
         placed = placeNew(tables, placed, showComments);
-      const out: AnyNode[] = tables.map(
+      const out: AnyNode[] = shown.map(
         (x) =>
           ({
             ...(prevById.get(x.name) ?? {}),
             id: x.name,
             type: 'table',
-            position: placed[x.name] ?? { x: 0, y: 0 },
+            position: {
+              x: toGrid(placed[x.name]?.x ?? 0),
+              y: toGrid(placed[x.name]?.y ?? 0),
+            },
             data: {
               table: x,
               notation,
@@ -416,17 +739,23 @@ function Diagram() {
                 x.name !== selected &&
                 (spot ? !spot.names.has(x.name) : flowOf ? !flowTables.has(x.name) : false),
               problems: problems[x.name] ?? 0,
+              pins: pins.boxes[x.name] ?? {},
               showComments,
               lang,
               width: widthOf(x.name),
               editing:
                 editing?.table === x.name ? { field: editing.field, column: editing.column } : null,
               draft: colDraft?.table === x.name ? { after: colDraft.after } : null,
+              reach: reach(x.name),
               picking:
                 picking?.table === x.name ? { kind: picking.kind, columns: picking.columns } : null,
               chosen: selected === x.name ? chosen : null,
             },
-            selected: x.name === selected,
+            selected: framing.current
+              ? (prevById.get(x.name)?.selected ?? false)
+              : selected
+                ? x.name === selected
+                : group.includes(x.name),
           }) as TableNodeType,
       );
       if (newTableAt) {
@@ -435,7 +764,7 @@ function Diagram() {
           ...(p ?? {}),
           id: NEW_TABLE,
           type: 'newTable',
-          position: p?.position ?? newTableAt,
+          position: p?.position ?? { x: toGrid(newTableAt.x), y: toGrid(newTableAt.y) },
           data: { lang },
           selected: false,
         } as NewTableNodeType);
@@ -445,8 +774,14 @@ function Diagram() {
   }, [
     state,
     tables,
+    shown,
+    trial,
     colors,
     selected,
+    group,
+    linkFrom,
+    ends,
+    keyable,
     chosen,
     pointed,
     hover,
@@ -461,8 +796,18 @@ function Diagram() {
     colDraft,
     picking,
     newTableAt,
+    pins,
     setNodes,
   ]);
+
+  // A table that was suggested here and is in the file now: its place is saved with it.
+  useEffect(() => {
+    if (!state) return;
+    const placed = Object.entries(pendingPos.current).filter(
+      ([name]) => tables.some((x) => x.name === name) && !state.layout.tables[name],
+    );
+    if (placed.length > 0) saveLayout(Object.fromEntries(placed));
+  }, [state, tables]);
 
   const layoutInputs = useRef({ tables, showComments });
   layoutInputs.current = { tables, showComments };
@@ -479,7 +824,15 @@ function Diagram() {
     } catch {
       // ELK could not run: the simple layered layout still puts every box somewhere sensible.
       const auto = autoLayout(all, comments);
-      setNodes((prev) => prev.map((n) => ({ ...n, position: auto[n.id] ?? n.position })));
+      setNodes((prev) =>
+        prev.map((n) => ({
+          ...n,
+          position: {
+            x: toGrid(auto[n.id]?.x ?? n.position.x),
+            y: toGrid(auto[n.id]?.y ?? n.position.y),
+          },
+        })),
+      );
       saveLayout(auto);
     }
   }, [setNodes, setState]);
@@ -489,7 +842,7 @@ function Diagram() {
     fitted.current = true;
     const showAll = () =>
       setTimeout(() => {
-        flow.fitView({ padding: 0.15 });
+        flow.fitView({ padding: around(canvas.current) });
         setReady(true);
       }, 60);
     // Opened with no saved layout: lay it out properly once the boxes are measured.
@@ -503,6 +856,30 @@ function Diagram() {
     const id = setTimeout(() => setToast(null), toast.action ? 10000 : 7000);
     return () => clearTimeout(id);
   }, [toast]);
+
+  /** What a screen reader says of a box and a line. */
+  const ariaLabels = useMemo(
+    () =>
+      lang && {
+        'node.a11yDescription.default': t('controls.box'),
+        'node.a11yDescription.keyboardDisabled': t('controls.box'),
+        'edge.a11yDescription.default': t('controls.line'),
+      },
+    [lang],
+  );
+
+  // Scrolling as a touchpad does it, for the first time: the other way is one press away.
+  const offered = useRef(storedPointing() !== null);
+  useWheelZoom(pointing, () => {
+    if (offered.current) return;
+    offered.current = true;
+    storePointing(pointing);
+    setToast({
+      text: t('pointing.zooms'),
+      tone: 'info',
+      action: { label: t('pointing.use'), run: () => changePointing('touchpad') },
+    });
+  });
 
   // Where each box is and how big the browser drew it: lines leave from the facing side.
   const boxes = useMemo(() => {
@@ -522,22 +899,64 @@ function Diagram() {
   const emphasis = useMemo<Emphasis>(
     () => ({
       active: new Set(pointed ? [fkKey(pointed.table, pointed.fkId)] : []),
-      raised: new Set(focusFk ? [fkKey(focusFk.table, focusFk.fkId)] : []),
+      raised: new Set([trial ?? focusFk].flatMap((fk) => (fk ? [fkKey(fk.table, fk.fkId)] : []))),
       spot: spot?.fks ?? null,
       near: selected,
       flow: flowOf?.edges ?? null,
     }),
-    [pointed, focusFk, spot, selected, flowOf],
+    [pointed, trial, focusFk, spot, selected, flowOf],
   );
   // Rebuilt on a language change too: the label of an ignored REFERENCES is translated.
   const edges = useMemo(
-    () => (lang ? buildEdges(tables, boxes, colors, emphasis, routes, notation) : []),
-    [tables, boxes, colors, emphasis, routes, notation, lang],
+    () => (lang ? buildEdges(shown, boxes, colors, emphasis, routes, notation, pins.lines) : []),
+    [shown, boxes, colors, emphasis, routes, notation, pins, lang],
   );
 
+  // What the open card is about shows on the page.
+  const cardThings = useMemo(
+    () => (cardThreads.length ? cardThreads.flatMap((x) => x.spot.things) : card?.spot.things),
+    [card, cardThreads],
+  );
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the elements are other ones when the boxes or the sidebar change
+  useEffect(() => {
+    if (!cardThings) return;
+    mark(elementsOf(cardThings));
+    markQuotes(cardThings);
+    return () => {
+      mark([]);
+      markQuotes([]);
+    };
+  }, [cardThings, nodes, selected]);
+
   // The boxes call back through one stable object; it reads the latest state from here.
-  const latest = useRef({ tables, showComments, picking, run, flow, newTableAt });
-  latest.current = { tables, showComments, picking, run, flow, newTableAt };
+  const latest = useRef({
+    schema: state?.schema ?? NO_SCHEMA,
+    tables,
+    pins,
+    showComments,
+    picking,
+    run,
+    flow,
+    newTableAt,
+    mode,
+    cardOpen,
+    placesOf,
+    keyable,
+  });
+  latest.current = {
+    schema: state?.schema ?? NO_SCHEMA,
+    tables,
+    pins,
+    showComments,
+    picking,
+    run,
+    flow,
+    newTableAt,
+    mode,
+    cardOpen,
+    placesOf,
+    keyable,
+  };
 
   const actions = useMemo<DiagramActions>(() => {
     const now = () => latest.current;
@@ -559,6 +978,7 @@ function Diagram() {
     };
     return {
       edit(table, field, column = null) {
+        if (now().mode === 'view') return;
         toFullSize(table);
         setSelected(table);
         setEditing({ table, field, column });
@@ -576,8 +996,12 @@ function Diagram() {
         if (value !== null) {
           const v = field === 'comment' || field === 'table-comment' ? value : value.trim();
           if (field === 'table-name' && v && v !== tbl.name) {
-            nextTable = v;
-            send([{ op: 'table.rename', table, to: v }]).then((ok) => ok && setSelected(v));
+            // A suggested name is not there yet.
+            const written = now().mode === 'edit';
+            if (written) nextTable = v;
+            send([{ op: 'table.rename', table, to: v }]).then(
+              (ok) => ok && written && setSelected(v),
+            );
           } else if (field === 'table-comment' && v !== (tbl.comment ?? '')) {
             send([
               {
@@ -588,7 +1012,7 @@ function Diagram() {
               },
             ]);
           } else if (c && field === 'name' && v && v !== c.name) {
-            renamed = v;
+            if (now().mode === 'edit') renamed = v;
             send([
               {
                 op: 'column.update',
@@ -597,17 +1021,24 @@ function Diagram() {
                 set: { name: v },
                 expect: { name: c.name },
               },
-            ]);
+            ]).then(
+              // Still the chosen one, under its new name.
+              (ok) => ok && renamed && setChosen((was) => (was === c.name ? renamed : was)),
+            );
           } else if (c && field === 'type' && v && v !== c.type) {
-            send([
-              {
-                op: 'column.update',
-                table,
-                column: c.name,
-                set: { type: v },
-                expect: { type: c.type },
-              },
-            ]);
+            const typed = (of: LineEnd): Op => ({
+              op: 'column.update',
+              ...of,
+              set: { type: v },
+            });
+            const op = typed({ table, column: c.name });
+            // Joined by foreign keys, columns have one type: they change together.
+            const joined = valueFlow(all, table, c.name)?.columns ?? [];
+            const source = sourceAround(now().schema, [table, ...joined.map((x) => x.table)]);
+            const alone = joined.length ? problemOf(source, [op]) : null;
+            if (alone?.code === 'fk-type-mismatch')
+              send(joined.map(typed), undefined, t('type.joined', { n: joined.length }));
+            else send([op]);
           } else if (c && field === 'comment' && v !== (c.comment ?? '')) {
             send([
               {
@@ -635,8 +1066,32 @@ function Diagram() {
         setEditing({ table: nextTable, field: next[0], column: nextColumn });
       },
       openMenu(anchor, table, column) {
+        if (now().mode === 'view') return;
         menuAnchor.current = anchor;
-        setMenu({ table, column });
+        setMenu({ id: Date.now(), target: { kind: 'box', table, column } });
+      },
+      link(table, column) {
+        if (now().mode === 'view' || now().picking) return;
+        setSelected(table);
+        setChosen(column);
+        setGroup([]);
+        setFocusFk(null);
+        setHover(null);
+        setToast(null);
+        setLinking({ from: { table, column }, to: null, single: false });
+      },
+      talk(anchor, thing, compose) {
+        setToast(null); // It would cover the card.
+        const ids = compose ? [] : threadsAt(thing, now().tables, now().pins);
+        const at = anchor.getBoundingClientRect();
+        setCard({ at, from: anchor, spot: on(thing), ids, compose });
+      },
+      openPin(anchor, { ids, spot }) {
+        setToast(null);
+        setCard({ at: anchor.getBoundingClientRect(), from: anchor, spot, ids, compose: false });
+      },
+      pointAt(pin) {
+        if (!now().cardOpen) mark(pin ? elementsOf(pin.things) : []);
       },
       openColumnDraft(table, after) {
         toFullSize(table);
@@ -650,9 +1105,10 @@ function Diagram() {
           nullable: v.nullable,
           comment: v.comment.trim() === '' ? null : v.comment,
         };
+        const written = now().mode === 'edit';
         const ok = await now().run([{ op: 'column.add', table, column, after }]);
         // Inserting below a column: the next one goes below the one just written.
-        if (ok && after !== null) setColDraft({ table, after: column.name });
+        if (ok && written && after !== null) setColDraft({ table, after: column.name });
         return ok;
       },
       closeColumnDraft() {
@@ -663,6 +1119,7 @@ function Diagram() {
         setPicking({ table, kind, columns: [] });
       },
       togglePick(table, column) {
+        if (!now().keyable?.get(table)?.has(column)) return;
         setPicking((p) =>
           p && p.table === table
             ? {
@@ -689,6 +1146,7 @@ function Diagram() {
         now().run([{ op: 'key.delete', table, target: { id: key.id, text: key.text } }]);
       },
       setWidth(table, width) {
+        done({ kind: 'layout', places: now().placesOf([table]) });
         setWidths((w) => ({ ...w, [table]: width }));
         const n = now().flow.getNode(table);
         if (n) saveLayout({ [table]: { x: n.position.x, y: n.position.y, w: width ?? 0 } });
@@ -706,6 +1164,7 @@ function Diagram() {
           comment: c.comment.trim() === '' ? null : c.comment,
         }));
         const at = now().flow.getNode(NEW_TABLE)?.position ?? now().newTableAt ?? { x: 0, y: 0 };
+        const written = now().mode === 'edit';
         const ok = await now().run([
           {
             op: 'table.add',
@@ -716,10 +1175,13 @@ function Diagram() {
           },
         ]);
         if (ok) {
+          // Also for a suggested table: it appears there once it is applied (see below).
           pendingPos.current[name] = at;
-          saveLayout({ [name]: { x: at.x, y: at.y } });
           setNewTableAt(null);
-          setSelected(name);
+          if (written) {
+            saveLayout({ [name]: { x: at.x, y: at.y } });
+            setSelected(name);
+          }
         }
         return ok;
       },
@@ -730,61 +1192,63 @@ function Diagram() {
         return now().flow.getZoom();
       },
     };
-  }, []);
+  }, [done]);
 
-  const onConnect = useCallback(
-    async (c: Connection) => {
-      if (!c.source || !c.target || !c.sourceHandle || !c.targetHandle) return;
-      const all = latest.current.tables;
-      const r = inferForeignKey(
-        all,
-        { table: c.source, column: c.sourceHandle.slice(2) },
-        { table: c.target, column: c.targetHandle.slice(2) },
-        altDown.current,
-      );
+  /** Writes the foreign key that two things joined on the diagram stand for. */
+  const connect = useCallback(
+    async (from: JoinEnd, to: JoinEnd, single: boolean) => {
+      const { schema, mode: how, run: send } = latest.current;
+      const r = joinOf(schema, from, to, single);
       if (!r.ok) {
-        if (r.reason === 'exists') setToast({ text: t('fk.exists'), tone: 'info' });
+        if (r.problem) setToast({ text: why(r.problem), tone: 'error' });
+        else if (r.exists) setToast({ text: t('fk.exists'), tone: 'info' });
         return;
       }
-      const before = new Set(
-        all.find((x) => x.name === r.table)?.foreignKeys.map((f) => `${f.id}\u0000${f.text}`),
-      );
-      const res = await sendOps([{ op: 'fk.add', table: r.table, fk: r.fk }]);
+      const ops = opsOf(r);
+      if (how !== 'edit') {
+        send(ops);
+        return;
+      }
+      const fk = fkText(r.table, r.fk);
+      const res = await history.inTurn(async () => {
+        const answer = await sendOps(ops);
+        if (answer.ok && answer.state.edit !== undefined)
+          done({ kind: 'edit', id: answer.state.edit }, t('fk.created', { fk }));
+        return answer;
+      });
       if (!res.ok) {
         setToast({ text: errorText(res.error), tone: 'error' });
         return;
       }
       setState(res.state);
-      const made = res.state.schema.tables
-        .find((x) => x.name === r.table)
-        ?.foreignKeys.find((f) => !before.has(`${f.id}\u0000${f.text}`));
+      const [before, after] = [schema, res.state.schema].map((s) =>
+        s.tables.find((x) => x.name === r.table),
+      );
+      const added = before && after && addedTo(before, after);
       setSelected(r.table);
       setChosen(null);
-      setFocusFk(made ? { table: r.table, fkId: made.id } : null);
-      setToast({
-        text: t('fk.created', {
-          fk: `${r.table} (${r.fk.columns.join(', ')}) → ${r.fk.refTable} (${r.fk.refColumns.join(', ')})`,
-        }),
-        tone: 'info',
-        action: made
-          ? {
-              label: t('common.undo'),
-              run: () => {
-                setFocusFk(null);
-                latest.current.run([
-                  { op: 'fk.delete', table: r.table, target: { id: made.id, text: made.text } },
-                ]);
-              },
-            }
-          : undefined,
-      });
+      setFocusFk(added ? { table: r.table, fkId: added.id } : null);
     },
-    [setState],
+    [setState, done, history],
   );
+  /** A click while a foreign key is made; null: on nothing it can end at. */
+  const endLink = async (to: JoinEnd | null, single: boolean) => {
+    if (!linking || !state) return;
+    if (to) {
+      const r = joinOf(state.schema, linking.from, to, single);
+      // The label has said why not; another column can be clicked.
+      if (!r.ok && r.problem) return;
+      // The diagram goes on showing it while it is written.
+      setLinking({ ...linking, to, single, clicked: true });
+      await connect(linking.from, to, single);
+    }
+    setLinking((now) => (to && !now?.clicked ? now : null)); // Not one begun meanwhile.
+  };
 
   const select = useCallback((name: string | null, column: string | null = null) => {
     setSelected(name);
     setChosen(column);
+    setGroup([]);
     setFocusFk(null);
   }, []);
   const onNodeClick: NodeMouseHandler<AnyNode> = useCallback(
@@ -800,39 +1264,253 @@ function Diagram() {
     },
     [actions, select],
   );
-  const onEdgeClick: EdgeMouseHandler<FkEdgeType> = useCallback((_e, edge) => {
-    if (!edge.data) return;
-    setSelected(edge.data.table);
+  const chooseLine = useCallback((table: string, fkId: string) => {
+    setSelected(table);
     setChosen(null);
-    setFocusFk({ table: edge.data.table, fkId: edge.data.fk.id });
+    setGroup([]);
+    setFocusFk({ table, fkId });
   }, []);
-  const onNodeDragStop: OnNodeDrag<AnyNode> = useCallback((_e, _node, moved) => {
-    const boxes = moved.filter((n) => n.type === 'table');
-    if (boxes.length) saveLayout(Object.fromEntries(boxes.map((n) => [n.id, n.position])));
-  }, []);
-
-  const goTo = (table: string) =>
-    flow.fitView({ nodes: [{ id: table }], duration: 300, maxZoom: 1.2, padding: 0.6 });
-
-  const relayout = async () => {
-    const ok = await confirmDialog({
-      title: t('toolbar.relayout'),
-      content: t('toolbar.relayoutConfirm'),
-      confirmButtonContent: t('toolbar.relayout'),
+  const onEdgeClick: EdgeMouseHandler<FkEdgeType> = useCallback(
+    (_e, edge) => {
+      if (edge.data) chooseLine(edge.data.table, edge.data.fk.id);
+    },
+    [chooseLine],
+  );
+  const dragged = useRef<Places>({});
+  const onDragStart = (moving: AnyNode[]) => {
+    dragged.current = placesOf(moving.filter((n) => n.type === 'table').map((n) => n.id));
+  };
+  const onDragStop = (moved: AnyNode[]) => {
+    const places = dragged.current;
+    const boxes = moved.filter((n) => {
+      const from = places[n.id];
+      return from && (from.x !== n.position.x || from.y !== n.position.y);
     });
-    if (!ok) return;
-    await layoutNow();
-    setTimeout(() => flow.fitView(FIT), 60);
+    if (boxes.length === 0) return;
+    done({ kind: 'layout', places });
+    saveLayout(Object.fromEntries(boxes.map((n) => [n.id, n.position])));
   };
 
-  const addTable = () => {
+  const selectedTable = tables.find((x) => x.name === selected) ?? null;
+
+  const nudged = useRef({ names: '', at: 0, save: 0 });
+  /** Moves boxes by steps of the grid. Steps close together are taken back at once. */
+  const nudge = (names: string[], dx: number, dy: number) => {
+    const last = nudged.current;
+    const key = names.join('\0');
+    if (last.names !== key || Date.now() - last.at > 1000)
+      done({ kind: 'layout', places: placesOf(names) });
+    const move = (p: Position) => ({ x: p.x + dx * GRID, y: p.y + dy * GRID });
+    setNodes((prev) =>
+      prev.map((n) => (names.includes(n.id) ? { ...n, position: move(n.position) } : n)),
+    );
+    clearTimeout(last.save);
+    const save = window.setTimeout(() => saveLayout(placesOf(names)), 300);
+    nudged.current = { names: key, at: Date.now(), save };
+  };
+
+  /** Moves the diagram until a chosen row or box is on the screen. */
+  const reveal = (name: string) =>
+    requestAnimationFrame(() => {
+      const area = canvas.current;
+      const box = area?.querySelector(`.react-flow__node[data-id="${CSS.escape(name)}"]`);
+      if (!area || !box) return;
+      const a = area.getBoundingClientRect();
+      const r = (box.querySelector('.trow.is-chosen') ?? box).getBoundingClientRect();
+      const by = (from: number, to: number, min: number, max: number) =>
+        from < min || to - from > max - min ? min - from : Math.min(0, max - to);
+      const dx = by(r.left, r.right, a.left + 24, a.right - 24);
+      const dy = by(r.top, r.bottom, a.top + 24, a.bottom - 80);
+      const { x, y, zoom } = flow.getViewport();
+      if (dx || dy) flow.setViewport({ x: x + dx, y: y + dy, zoom }, { duration: 150 });
+    });
+
+  /** The arrow keys: through the rows of a box, and from box to box. */
+  const step = (side: Side): boolean => {
+    if (!selectedTable) {
+      if (group.length) return false;
+      const { x, y, zoom } = flow.getViewport();
+      const [dx, dy] = TOWARDS[side];
+      flow.setViewport({ x: x - dx * 80, y: y - dy * 80, zoom });
+      return true;
+    }
+    const { key, rest } = boxRows(selectedTable);
+    const rows = [...key, ...rest].map((c) => c.name);
+    const at = rows.indexOf(chosen ?? '');
+    const row = side === 'down' ? rows[at + 1] : side === 'up' && at > 0 ? rows[at - 1] : null;
+    const here = selectedTable.name;
+    const name = row || (side === 'up' && at === 0) ? here : boxBeside(boxes, here, side);
+    if (!name) return true;
+    select(name, row ?? null);
+    reveal(name);
+    return true;
+  };
+
+  const deleteChosen = () => {
+    if (focusFk) {
+      const fk = tables
+        .find((x) => x.name === focusFk.table)
+        ?.foreignKeys.find((f) => f.id === focusFk.fkId);
+      if (!fk) return;
+      select(focusFk.table);
+      run([{ op: 'fk.delete', table: focusFk.table, target: { id: fk.id, text: fk.text } }]);
+    } else if (selectedTable && chosen) {
+      const { key, rest } = boxRows(selectedTable);
+      const rows = [...key, ...rest].map((c) => c.name);
+      const at = rows.indexOf(chosen);
+      const op: Op = { op: 'column.delete', table: selectedTable.name, column: chosen };
+      run([op], [{ ...op, cascade: true }]).then((ok) => {
+        // The next row, never the table itself: the key may be pressed again.
+        if (ok && mode === 'edit') setChosen(rows[at + 1] ?? rows[at - 1] ?? null);
+      });
+    } else {
+      const ops = (selected ? [selected] : group).map(
+        (table): Op => ({ op: 'table.delete', table }),
+      );
+      if (ops.length)
+        run(
+          ops,
+          ops.map((op) => ({ ...op, cascade: true }) as Op),
+        );
+    }
+  };
+
+  useKeys((action, focused) => {
+    const busy = helpOpen || menu !== null || cardOpen || picking !== null;
+    switch (action) {
+      case 'undo':
+      case 'redo':
+        if (viewing) return false;
+        history[action]();
+        return true;
+      case 'zoomIn':
+      case 'zoomOut':
+        flow[action]({ duration: 150 });
+        return true;
+      case 'zoomReset':
+        flow.zoomTo(1, { duration: 150 });
+        return true;
+      case 'fit':
+        showAll();
+        return true;
+      case 'help':
+        setHelpOpen((v) => !v);
+        return true;
+      case 'comment':
+        if (viewing || cardOpen) return false;
+        toggleCommenting();
+        return true;
+    }
+    if (busy) return false;
+    if (action === 'leave') {
+      if (commenting) toggleCommenting();
+      else if (linking) setLinking(null);
+      else if (selected || group.length) select(null);
+      else return false;
+      return true;
+    }
+    if (commenting || linking) return false;
+    if (action in TOWARDS) return step(action as Side);
+    // A box or a line that has the focus is chosen first.
+    const id = focused.closest('.react-flow__node, .react-flow__edge')?.getAttribute('data-id');
+    const line = edges.find((x) => x.id === id)?.data;
+    if (action === 'edit' && line && focusFk?.fkId !== line.fk.id) {
+      chooseLine(line.table, line.fk.id);
+      return true;
+    }
+    if (action === 'edit' && id && id !== selected && tables.some((x) => x.name === id)) {
+      select(id);
+      return true;
+    }
+    if (viewing) return false;
+    if (action === 'addTable') {
+      addTable();
+      return true;
+    }
+    const names = selected ? [selected] : group;
+    if (names.length === 0) return false;
+    if (action === 'delete') deleteChosen();
+    else if (action.startsWith('move-')) {
+      const [dx, dy] = TOWARDS[action.slice(5) as Side];
+      nudge(names, dx, dy);
+    } else if (!selected || focusFk) return false;
+    else if (action === 'addColumn') actions.openColumnDraft(selected, chosen);
+    else actions.edit(selected, chosen ? 'name' : 'table-name', chosen);
+    return true;
+  });
+
+  useRightButton((x, y, el) => {
+    const at = menuSpot.current;
+    if (!at || commenting || linking || picking) return;
+    const id = el.closest('.react-flow__node, .react-flow__edge')?.getAttribute('data-id');
+    if (id === NEW_TABLE) return;
+    const line = edges.find((e) => e.id === id)?.data;
+    const framed =
+      !viewing &&
+      group.length > 1 &&
+      (el.closest('.react-flow__nodesselection') || group.includes(id ?? ''));
+    let target: MenuTarget = { kind: 'place', x, y };
+    if (framed) target = { kind: 'boxes', tables: group };
+    else if (line) {
+      target = { kind: 'line', table: line.table, fk: line.fk };
+      chooseLine(line.table, line.fk.id);
+    } else if (id) {
+      const column = el.closest('.trow')?.getAttribute('data-column') ?? null;
+      target = { kind: 'box', table: id, column };
+      select(id, column);
+    }
+    setHover(null);
+    at.style.left = `${x}px`;
+    at.style.top = `${y}px`;
+    menuAnchor.current = at;
+    setMenu({ id: Date.now(), target });
+  });
+
+  const goTo = (...names: string[]) =>
+    flow.fitView({
+      nodes: names.map((id) => ({ id })),
+      duration: 300,
+      maxZoom: 1.2,
+      padding: names.length > 1 ? 0.2 : 0.6,
+    });
+  const goToSpot = ({ things, place }: ThreadSpot) => {
+    const names = things.map((x) => x.table).filter((x) => tables.some((y) => y.name === x));
+    if (names.length) goTo(...new Set(names));
+    else if (place) flow.setCenter(place.x, place.y, { zoom: flow.getZoom(), duration: 300 });
+  };
+
+  /** An empty place of the diagram, and up to two tables that are near it. */
+  const placeAt = (clientX: number, clientY: number) => {
+    const { x, y } = flow.screenToFlowPosition({ x: clientX, y: clientY });
+    const away = (b: Box) =>
+      Math.hypot(Math.max(b.x - x, 0, x - b.x - b.width), Math.max(b.y - y, 0, y - b.y - b.height));
+    const near = Object.entries(boxes)
+      .map(([name, b]) => ({ name, d: away(b) }))
+      .filter((b) => b.d < 400)
+      .sort((a, b) => a.d - b.d)
+      .slice(0, 2)
+      .map((b) => b.name);
+    return { x: Math.round(x), y: Math.round(y), near };
+  };
+
+  const showAll = () => {
+    flow.fitView({ padding: around(canvas.current), duration: 300 });
+  };
+
+  const relayout = async () => {
+    const places = placesOf(tables.map((x) => x.name));
+    const step: Step = { kind: 'layout', places, routes: routes ?? {} };
+    await layoutNow();
+    done(step, t('undo.relaid'));
+    setTimeout(showAll, 60);
+  };
+
+  const addTable = (point?: Position) => {
     if (!newTableAt) {
       const r = canvas.current?.getBoundingClientRect();
-      const at = r
-        ? flow.screenToFlowPosition({ x: r.left + r.width / 2 - 180, y: r.top + r.height / 4 })
-        : { x: 0, y: 0 };
+      const middle = r && { x: r.left + r.width / 2 - 180, y: r.top + r.height / 4 };
       select(null);
-      setNewTableAt(at);
+      setNewTableAt(flow.screenToFlowPosition(point ?? middle ?? { x: 0, y: 0 }));
     }
     setTimeout(() => {
       if (flow.getZoom() < 0.9)
@@ -840,14 +1518,7 @@ function Diagram() {
     }, 60);
   };
 
-  const deleteTable = async (name: string) => {
-    const ok = await confirmDialog({
-      title: t('table.delete'),
-      content: t('table.deleteConfirm', { table: name }),
-      confirmButtonContent: t('common.delete'),
-      confirmButtonType: 'danger',
-    });
-    if (!ok) return;
+  const deleteTable = (name: string) => {
     const op: Op = { op: 'table.delete', table: name };
     run([op], [{ ...op, cascade: true }]);
   };
@@ -855,6 +1526,7 @@ function Diagram() {
   const onPick = (hit: Hit) => {
     select(hit.table, hit.column);
     goTo(hit.table);
+    canvas.current?.focus(); // The keys go on from there.
   };
 
   const onJump = (d: ViewDiagnostic) => {
@@ -863,6 +1535,19 @@ function Diagram() {
     const col = typeof d.params.column === 'string' ? d.params.column : null;
     select(d.table, tbl?.columns.find((c) => lower(c.name) === lower(col ?? ''))?.name ?? null);
     goTo(d.table);
+  };
+
+  /** Asked for the details: the sidebar is where they are. */
+  const showDetails = () => {
+    setTab('details');
+    setSidebar(true);
+  };
+  /** Opens a new comment where the menu was. */
+  const commentOn = (spot: ThreadSpot) => {
+    const from = menuAnchor.current;
+    if (!from) return;
+    setToast(null); // It would cover the card.
+    setCard({ at: from.getBoundingClientRect(), from, spot, ids: [], compose: true });
   };
 
   const onSidebarResize = (e: PointerEvent<HTMLDivElement>) => {
@@ -898,9 +1583,16 @@ function Diagram() {
       </div>
     );
   }
-  const selectedTable = tables.find((x) => x.name === selected) ?? null;
   const problemCount = state.schema.diagnostics.filter((d) => d.severity !== 'info').length;
   const errorCount = state.schema.diagnostics.filter((d) => d.severity === 'error').length;
+  const openCount = threads.filter((x) => !x.closed && !x.chat).length;
+  const chosenFk = selectedTable?.foreignKeys.find((f) => f.id === selectedFk);
+  /** What a message in the chat is about. */
+  const chatSpot = !selectedTable
+    ? on(...tables.filter((x) => group.includes(x.name)).map((x) => tableThing(x.name)))
+    : chosenFk
+      ? on(fkThing(selectedTable.name, chosenFk))
+      : on(chosen ? columnThing(selectedTable.name, chosen) : tableThing(selectedTable.name));
   const fileName = state.schema.file.split(/[\\/]/).pop();
 
   return (
@@ -921,58 +1613,93 @@ function Diagram() {
             {connection === 'open' ? t('toolbar.live') : t('toolbar.disconnected')}
           </span>
           <Search tables={tables} onPick={onPick} />
-          <span className="spacer" />
-          <Button
-            size="small"
-            variant="invisible"
-            className={`problems${errorCount > 0 ? ' has-errors' : problemCount > 0 ? ' has-warnings' : ''}`}
-            leadingVisual={problemCount > 0 ? AlertIcon : CheckCircleIcon}
-            onClick={() => select(null)}
-          >
-            {t('toolbar.problems', { n: problemCount })}
-          </Button>
-          <AnchoredOverlay
-            open={helpOpen}
-            onOpen={() => setHelpOpen(true)}
-            onClose={() => setHelpOpen(false)}
-            width="large"
-            align="end"
-            renderAnchor={(p) => (
-              <IconButton
-                {...p}
-                icon={QuestionIcon}
-                aria-label={t('toolbar.help')}
+          <div className="appbar-actions">
+            <Button
+              size="small"
+              variant="invisible"
+              className={`problems${errorCount > 0 ? ' has-errors' : problemCount > 0 ? ' has-warnings' : ''}`}
+              leadingVisual={problemCount > 0 ? AlertIcon : CheckCircleIcon}
+              onClick={() => {
+                select(null);
+                setTab('details');
+              }}
+            >
+              {t('toolbar.problems', { n: problemCount })}
+            </Button>
+            {openCount > 0 && !viewing && (
+              <Button
                 size="small"
                 variant="invisible"
-              />
+                leadingVisual={CommentDiscussionIcon}
+                onClick={() => {
+                  select(null);
+                  setTab('details');
+                  setSidebar(true);
+                  setTimeout(() =>
+                    document.querySelector('[data-section="talk"]')?.scrollIntoView(),
+                  );
+                }}
+              >
+                {t('talk.count', { n: openCount })}
+              </Button>
             )}
-          >
-            <Help notation={notation} />
-          </AnchoredOverlay>
-          <Button size="small" leadingVisual={PlusIcon} onClick={addTable}>
-            {t('toolbar.addTable')}
-          </Button>
-          <Select
-            size="small"
-            aria-label="language"
-            value={lang}
-            onChange={(e) => {
-              chooseLang(e.target.value as Lang);
-              setLangState(e.target.value as Lang);
-            }}
-          >
-            <Select.Option value="en">English</Select.Option>
-            <Select.Option value="ja">日本語</Select.Option>
-          </Select>
-          <IconButton
-            icon={sidebarOpen ? SidebarCollapseIcon : SidebarExpandIcon}
-            aria-label={t(sidebarOpen ? 'panel.close' : 'panel.open')}
-            aria-expanded={sidebarOpen}
-            aria-controls="dbdialog-panel"
-            size="small"
-            variant="invisible"
-            onClick={() => setSidebar(!sidebarOpen)}
-          />
+            <AnchoredOverlay
+              open={helpOpen}
+              onOpen={() => setHelpOpen(true)}
+              onClose={() => setHelpOpen(false)}
+              width="large"
+              align="end"
+              renderAnchor={(p) => (
+                <IconButton
+                  {...p}
+                  icon={QuestionIcon}
+                  aria-label={t('toolbar.help')}
+                  size="small"
+                  variant="invisible"
+                />
+              )}
+            >
+              <Help notation={notation} pointing={pointing} onPointing={changePointing} />
+            </AnchoredOverlay>
+            {!viewing && (
+              <Button size="small" leadingVisual={PlusIcon} onClick={() => addTable()}>
+                {t('toolbar.addTable')}
+              </Button>
+            )}
+            {!viewing && (
+              <Button
+                size="small"
+                leadingVisual={CommentIcon}
+                aria-pressed={commenting}
+                data-tip={t('talk.modeTip')}
+                onClick={toggleCommenting}
+              >
+                {t('talk.mode')}
+              </Button>
+            )}
+            <ModeMenu mode={mode} onChange={changeMode} />
+            <Select
+              size="small"
+              aria-label="language"
+              value={lang}
+              onChange={(e) => {
+                chooseLang(e.target.value as Lang);
+                setLangState(e.target.value as Lang);
+              }}
+            >
+              <Select.Option value="en">English</Select.Option>
+              <Select.Option value="ja">日本語</Select.Option>
+            </Select>
+            <IconButton
+              icon={sidebarOpen ? SidebarCollapseIcon : SidebarExpandIcon}
+              aria-label={t(sidebarOpen ? 'panel.close' : 'panel.open')}
+              aria-expanded={sidebarOpen}
+              aria-controls="dbdialog-panel"
+              size="small"
+              variant="invisible"
+              onClick={() => setSidebar(!sidebarOpen)}
+            />
+          </div>
         </header>
         {state.missing && (
           <Flash full variant="warning" className="banner">
@@ -980,60 +1707,114 @@ function Diagram() {
             {t('app.missing', { file: state.schema.file })}
           </Flash>
         )}
-        <main className="main">
-          <div ref={canvas} className={`canvas${connecting ? ' is-connecting' : ''}`}>
+        <main ref={main} className={`main${commenting ? ' is-commenting' : ''}`}>
+          <div
+            ref={canvas}
+            tabIndex={-1}
+            className={`canvas${linking ? ' is-connecting' : ''}${viewing || commenting ? ' is-view' : ''}${group.length > 1 && !selected ? ' has-group' : ''}`}
+          >
             <Markers />
+            <VisuallyHidden aria-live="polite">
+              {[selected, chosen].filter(Boolean).join(' ')}
+            </VisuallyHidden>
             <ReactFlow
               nodes={nodes}
               edges={edges}
               nodeTypes={nodeTypes}
               edgeTypes={edgeTypes}
               onNodesChange={onNodesChange}
-              onConnect={onConnect}
-              onConnectStart={() => setConnecting(true)}
-              onConnectEnd={() => setConnecting(false)}
               onNodeClick={onNodeClick}
               onEdgeClick={onEdgeClick}
               onPaneClick={() => select(null)}
-              onNodeDragStop={onNodeDragStop}
+              onSelectionStart={() => {
+                framing.current = true;
+                select(null);
+              }}
+              onSelectionEnd={() => {
+                // The last move of the frame is still on its way to the boxes.
+                setTimeout(() => {
+                  framing.current = false;
+                  const framed = flow.getNodes().filter((n) => n.type === 'table' && n.selected);
+                  if (framed.length === 1) select(framed[0]?.id ?? null);
+                  else setGroup(framed.map((n) => n.id));
+                });
+              }}
+              onNodeDragStart={(_e, _n, moving) => onDragStart(moving)}
+              onNodeDragStop={(_e, _n, moved) => onDragStop(moved)}
+              onSelectionDragStart={(_e, moving) => onDragStart(moving)}
+              onSelectionDragStop={(_e, moved) => onDragStop(moved)}
               onNodeMouseEnter={(_e, n) =>
-                n.type === 'table' && setHover({ kind: 'table', name: n.id })
+                n.type === 'table' && !commenting && setHover({ kind: 'table', name: n.id })
               }
               onNodeMouseLeave={() => setHover(null)}
               onEdgeMouseEnter={(_e, e) =>
-                e.data && setHover({ kind: 'fk', table: e.data.table, fkId: e.data.fk.id })
+                e.data &&
+                !commenting &&
+                !linking &&
+                setHover({ kind: 'fk', table: e.data.table, fkId: e.data.fk.id })
               }
               onEdgeMouseLeave={() => setHover(null)}
-              connectionMode={ConnectionMode.Loose}
-              connectionRadius={24}
+              nodesDraggable={!viewing && !linking}
+              nodesConnectable={false} // Foreign keys are made by clicks; see `linking`.
+              connectionMode={ConnectionMode.Loose} // Both ends of a line are the same kind.
               zoomOnDoubleClick={false}
+              // What scrolling does without a pinch is worked out in useWheelZoom.
+              panOnScroll
+              panOnScrollSpeed={1}
+              snapToGrid
+              selectionMode={SelectionMode.Partial}
+              snapGrid={[GRID, GRID]}
               deleteKeyCode={null}
+              ariaLabelConfig={ariaLabels}
               minZoom={0.1}
               maxZoom={2}
             >
-              <Background variant={BackgroundVariant.Dots} gap={20} size={1.2} />
-              <MiniMap
-                pannable
-                zoomable
-                position="bottom-left"
-                style={{ width: 160, height: 104 }}
+              <Background variant={BackgroundVariant.Dots} gap={GRID * 2} size={1.2} />
+              <OverviewMap />
+              {linking && !linking.clicked && (
+                <LinePreview
+                  schema={state.schema}
+                  notation={notation}
+                  from={linking.from}
+                  made={made}
+                  nowhere={ends?.size === 0 && !isKey(state.schema, linking.from)}
+                  pointer={pointer}
+                  onOver={(to, single) =>
+                    setLinking((was) => {
+                      const same =
+                        was?.single === single &&
+                        was.to?.table === to?.table &&
+                        was.to?.column === to?.column;
+                      return was && !same ? { ...was, to, single } : was;
+                    })
+                  }
+                  onEnd={endLink}
+                />
+              )}
+              <LoosePins
+                pins={pins.loose}
+                layout={nodes}
+                writing={card?.compose ? card.spot.place : null}
               />
             </ReactFlow>
             {tables.length === 0 && !newTableAt && (
               <div className="empty">
                 <TableIcon size={24} />
                 <h2>{t('empty.title')}</h2>
-                <p>{t('empty.body')}</p>
-                <Button variant="primary" leadingVisual={PlusIcon} onClick={addTable}>
-                  {t('toolbar.addTable')}
-                </Button>
+                {!viewing && (
+                  <Button variant="primary" leadingVisual={PlusIcon} onClick={() => addTable()}>
+                    {t('toolbar.addTable')}
+                  </Button>
+                )}
               </div>
             )}
             <CanvasToolbar
               showComments={showComments}
               onToggleComments={() => setShowComments((v) => !v)}
-              onFit={() => flow.fitView(FIT)}
-              onRelayout={relayout}
+              onFit={showAll}
+              history={viewing ? null : history}
+              can={can}
+              onRelayout={viewing ? null : relayout}
               notation={notation}
               onNotation={changeNotation}
             />
@@ -1058,60 +1839,151 @@ function Diagram() {
                 }
               }}
             />
-            <div className="panel-scroll">
-              {selectedTable ? (
-                <TablePanel
-                  key={selectedTable.name}
-                  table={selectedTable}
-                  tables={tables}
-                  colors={colors}
-                  diagnostics={state.schema.diagnostics}
-                  run={run}
-                  column={chosen}
-                  onChooseColumn={setChosen}
-                  flow={flowOf}
-                  focusFk={focusFk?.table === selectedTable.name ? focusFk.fkId : null}
-                  onFocusFk={(id) =>
-                    setFocusFk(id ? { table: selectedTable.name, fkId: id } : null)
-                  }
-                  onHoverFk={(id) =>
-                    setHover(id ? { kind: 'fk', table: selectedTable.name, fkId: id } : null)
-                  }
-                  onClose={() => select(null)}
-                  onDelete={() => deleteTable(selectedTable.name)}
-                  diagText={diagText}
-                />
-              ) : (
-                <Overview schema={state.schema} diagText={diagText} onJump={onJump} />
-              )}
+            {!viewing && (
+              <div className="panel-tabs">
+                <SegmentedControl
+                  aria-label={t('chat.title')}
+                  size="small"
+                  fullWidth
+                  onChange={(i) => setTab(i === 1 ? 'chat' : 'details')}
+                >
+                  <SegmentedControl.Button selected={tab === 'details'}>
+                    {t('chat.details')}
+                  </SegmentedControl.Button>
+                  <SegmentedControl.Button selected={tab === 'chat'}>
+                    {t('chat.title')}
+                  </SegmentedControl.Button>
+                </SegmentedControl>
+              </div>
+            )}
+            {tab === 'chat' && !viewing && (
+              <Chat
+                chat={chat}
+                spot={chatSpot}
+                onSend={threadActions.chat(chatSpot)}
+                onUnchoose={() => select(null)}
+                onNew={() => chat && threadActions.resolve(chat.id)}
+              />
+            )}
+            <div className="panel-scroll" hidden={tab === 'chat' && !viewing}>
+              <ReadOnly value={viewing}>
+                {selectedTable ? (
+                  <TablePanel
+                    key={`${selectedTable.name}:${suggested}`}
+                    table={selectedTable}
+                    tables={tables}
+                    schema={state.schema}
+                    colors={colors}
+                    diagnostics={state.schema.diagnostics}
+                    run={run}
+                    column={chosen}
+                    onChooseColumn={setChosen}
+                    flow={flowOf}
+                    focusFk={focusFk?.table === selectedTable.name ? focusFk.fkId : null}
+                    onFocusFk={(id) =>
+                      setFocusFk(id ? { table: selectedTable.name, fkId: id } : null)
+                    }
+                    onHoverFk={(id) =>
+                      setHover(id ? { kind: 'fk', table: selectedTable.name, fkId: id } : null)
+                    }
+                    onClose={() => select(null)}
+                    onDelete={() => deleteTable(selectedTable.name)}
+                    diagText={diagText}
+                  />
+                ) : (
+                  <Overview schema={state.schema} diagText={diagText} onJump={onJump}>
+                    {!viewing && (
+                      <ThreadList
+                        threads={threads}
+                        act={threadActions}
+                        onOpen={(anchor, x) => {
+                          setToast(null);
+                          setCard({
+                            at: anchor.getBoundingClientRect(),
+                            from: anchor,
+                            spot: x.spot,
+                            ids: [x.id],
+                            compose: false,
+                          });
+                          goToSpot(x.spot);
+                        }}
+                        onNew={(anchor) => {
+                          const at = anchor.getBoundingClientRect();
+                          setCard({ at, from: anchor, spot: WHOLE, ids: [], compose: true });
+                        }}
+                      />
+                    )}
+                  </Overview>
+                )}
+              </ReadOnly>
             </div>
           </aside>
         </main>
-        <BoxMenu
-          target={menu}
-          anchor={menuAnchor}
-          tables={tables}
-          width={menu ? widthOf(menu.table) : null}
-          onClose={() => setMenu(null)}
-          run={run}
-          confirm={(title, content) =>
-            confirmDialog({
-              title,
-              content,
-              confirmButtonContent: t('common.delete'),
-              confirmButtonType: 'danger',
-            })
-          }
-          edit={actions.edit}
-          addColumn={actions.openColumnDraft}
-          details={(table, column) => {
-            select(table, column);
-            // Asked for the details: the sidebar is where they are.
-            setSidebar(true);
-          }}
-          startPick={actions.startPick}
-          setWidth={actions.setWidth}
-        />
+        <span ref={menuSpot} className="menu-spot" />
+        {menu && (
+          <DiagramMenu
+            key={menu.id}
+            target={menu.target}
+            anchor={menuAnchor}
+            viewing={viewing}
+            schema={state.schema}
+            width={menu.target.kind === 'box' ? widthOf(menu.target.table) : null}
+            onClose={() => setMenu(null)}
+            run={run}
+            edit={actions.edit}
+            addColumn={actions.openColumnDraft}
+            details={(table, column) => {
+              select(table, column);
+              showDetails();
+            }}
+            lineDetails={(table, fk) => {
+              chooseLine(table, fk.id);
+              showDetails();
+            }}
+            comment={(table, column) =>
+              commentOn(on(column ? columnThing(table, column) : tableThing(table)))
+            }
+            commentOn={(target) => {
+              if (target.kind === 'line') commentOn(on(fkThing(target.table, target.fk)));
+              else if (target.kind === 'boxes')
+                commentOn(on(...target.tables.map((x) => tableThing(x))));
+              else if (target.kind === 'place')
+                commentOn({ things: [], place: placeAt(target.x, target.y) });
+            }}
+            startPick={actions.startPick}
+            setWidth={actions.setWidth}
+            makeFk={actions.link}
+            goTo={goTo}
+            addTable={addTable}
+            history={history}
+            can={can}
+            showAll={showAll}
+            relayout={relayout}
+          />
+        )}
+        {commenting && (
+          <CommentMode
+            root={main}
+            busy={cardOpen}
+            placeAt={placeAt}
+            onPick={(spot, at) => {
+              setToast(null);
+              setCard({ at, from: null, spot, ids: [], compose: true });
+            }}
+          />
+        )}
+        {card && (
+          <TalkCard
+            key={`${card.ids.join()}:${JSON.stringify(card.spot)}`}
+            at={card.at}
+            from={card.from}
+            spot={card.spot}
+            threads={cardThreads}
+            compose={card.compose}
+            act={threadActions}
+            onClose={() => setCard(null)}
+          />
+        )}
         {toast && (
           <div
             className={`toast is-${toast.tone}`}

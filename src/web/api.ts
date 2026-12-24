@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import type { Op } from '../core/ops';
+import type { ThreadSpot } from '../core/threads';
 import type { ApiError, LayoutRoute, Notation, ServerState } from '../core/view';
 
 export type Connection = 'connecting' | 'open' | 'closed';
@@ -31,12 +32,30 @@ export type OpResult = { ok: true; state: ServerState } | { ok: false; error: Ap
 
 const HEADERS = { 'Content-Type': 'application/json', 'X-Dbdialog': '1' };
 
-export async function sendOps(ops: Op[]): Promise<OpResult> {
+export const sendOps = (ops: Op[]) => post('/api/ops', { ops });
+
+/** Takes back an edit by the number its answer had (ServerState.edit). */
+export const undoEdit = (id: number) => post('/api/undo', { id });
+
+/** Comments and suggested edits (core/threads.ts). A suggestion is checked, not written. */
+export const talk = {
+  create: (spot: ThreadSpot, text: string, send: boolean) =>
+    post('/api/threads', { spot, text, send }),
+  chat: (spot: ThreadSpot, text: string) => post('/api/threads/chat', { spot, text }),
+  suggest: (ops: Op[]) => post('/api/threads', { ops }),
+  reply: (id: number, text: string, send: boolean) =>
+    post('/api/threads/reply', { id, text, send }),
+  resolve: (id: number) => post('/api/threads/resolve', { id }),
+  apply: (id: number) => post('/api/threads/apply', { id }),
+  clear: () => post('/api/threads/clear', {}),
+};
+
+async function post(url: string, data: unknown): Promise<OpResult> {
   try {
-    const res = await fetch('/api/ops', {
+    const res = await fetch(url, {
       method: 'POST',
       headers: HEADERS,
-      body: JSON.stringify({ ops }),
+      body: JSON.stringify(data),
     });
     const body = (await res.json()) as ServerState | { error: ApiError };
     if (res.ok) return { ok: true, state: body as ServerState };

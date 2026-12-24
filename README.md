@@ -61,24 +61,46 @@ Open the printed URL (`http://127.0.0.1:4321/`). The page speaks English by defa
 
 What you want to see at a glance lives on the boxes and is edited there; what you need only now and then is in the sidebar.
 
-- **Edit in place.** Double-click a table's name or comment, or a column's name, type or comment. Enter writes it, Esc cancels, Tab goes to the next cell. The "…" of a row (or a right-click) switches NULL, the primary key, UNIQUE and `AUTO_INCREMENT`, and inserts or deletes columns. A selected box shows _Add column_ (Enter adds one after another) and _+ UNIQUE_ / _+ Index_ (click the columns in order, then Enter).
+- **Edit in place.** Double-click a table's name or description (its `COMMENT`), or a column's name, type or description. Enter writes it, Esc cancels, Tab goes to the next cell. A right-click on a row, or its "…", switches NULL, the primary key, UNIQUE and `AUTO_INCREMENT`, and inserts or deletes columns. A selected box shows _Add column_ (Enter adds one after another) and _+ UNIQUE_ / _+ Index_ (click the columns in order, then Enter).
 - **Add a table** from the top bar: a new box appears on the diagram. Type its name and as many columns as you like; _Create_ (⌘Enter) writes one `CREATE TABLE`.
-- **Draw a line** from the dot beside a column to the column it references: the foreign key is written at once. The side whose column makes up a whole key is the one referenced, whichever way you drew; a key of several columns is completed from columns of the same names (`purchases.seller_id` onto `sellers.id` gives `(tenant_id, seller_id) → sellers (tenant_id, id)`). The notice that follows has _Undo_; hold Alt while dropping to use one column only.
+- **Make a foreign key** with _+ Foreign key_ on a selected box, and a click on the table it references. The box gets the column for it, named and typed after the key (`book_id INT` for `books.id`); a column of that name that is there already is used. _Make a foreign key…_ in the menu of a row starts from that column instead: click another column and the two are joined as they are, or a table, which gets a column for the key.
+  - A dashed line runs to the pointer. Over something it can end at, the diagram shows the result before you click: the new row, and the line with its ends. <kbd>Esc</kbd> gives up.
+  - The side whose column makes up a whole key is the one referenced, whichever you began with. A key of several columns is completed from columns of the same names (`purchases.seller_id` and `sellers.id` give `(tenant_id, seller_id) → sellers (tenant_id, id)`; hold Alt for the one column only).
+- **Only what MySQL takes** can be done. While a foreign key is made, the columns it cannot end at fade, and the label at the pointer says why; so do switches in the menus. Changing the type of a column changes it on all columns joined to it.
+- **Undo** with <kbd>⌘</kbd><kbd>Z</kbd> or <kbd>Ctrl</kbd><kbd>Z</kbd>, and redo with <kbd>Shift</kbd> too, or with the two arrows of the bar at the bottom: edits, deletions, moved boxes. It takes back only what you did on this page. What an agent or your editor wrote to the file meanwhile stays, and when that touched the same lines, nothing is undone.
 - **Click a table, a row or a line** to see in the sidebar what the box does not show: `DEFAULT`, `AUTO_INCREMENT` and generated expressions, constraint names, `ON DELETE` / `ON UPDATE`, `CHECK` expressions, warnings, and the table's SQL in color. Choosing a row also lights up every line that carries that column's values, through every table (a tenant ID, for example), and the sidebar shows where the values come from: `tenants.id ← sellers.tenant_id ← purchases.tenant_id`. With nothing selected, the sidebar lists the warnings; each one takes you to its place. Drag the sidebar's left edge to widen it, or close it with its button.
+- **Boxes and lines keep to a grid**, so any two rows can be brought to one height and joined by a straight line.
 - **Auto layout** (the bar at the bottom) puts referenced tables to the left, orders the boxes so fewer lines cross, and routes every line at right angles around the boxes, never behind them. A foreign key that closes a cycle (two tables referencing each other) runs between its two boxes instead of around the diagram. It uses ELK (the Eclipse Layout Kernel), loaded only when a layout is computed. A schema opened without a saved layout gets it once.
 - **Move boxes, and widen them** with the grip at their bottom-right corner. Positions, widths, the routed lines and the notation are saved in `schema.sql.layout.json` next to the schema, so this never touches `schema.sql`. A line keeps its route while both of its boxes stay where the layout put them; move a box by hand and its lines go back to plain right angles until the next auto layout.
 - **Edit the file** (or have an agent do it). The diagram follows as soon as the file is saved. A table renamed in the file keeps its box position.
 
-**Reading the diagram.** A box shows its primary key columns first, in key order, above a line, and the other columns under it (UNIQUE ones too), as IE and IDEF1X draw an entity; a table without a primary key says so above the line. The cells line up in columns: name, marks, comment, type, NULL. _Notation_ in the bottom bar draws the relationships in IE or IDEF1X:
+### Mouse and keyboard
+
+| | Mouse | Keys |
+| --- | --- | --- |
+| Zoom | Wheel, where the pointer is | <kbd>⌘</kbd> <kbd>+</kbd>, <kbd>⌘</kbd> <kbd>-</kbd>, <kbd>⌘</kbd> <kbd>0</kbd> for 100% |
+| Move around | Drag an empty place, or drag with the right button from anywhere | Arrows, with nothing chosen |
+| Show everything | | <kbd>⇧</kbd> <kbd>1</kbd> |
+| Choose | Click a table, a row or a line | Arrows, through the rows and from table to table |
+| Edit in place | Double-click | <kbd>Enter</kbd> |
+| Everything else | Right-click a table, a row, a line, framed tables or an empty place | |
+| Add a table, a column | | <kbd>T</kbd>, <kbd>⇧</kbd> <kbd>Enter</kbd> |
+| Delete what is chosen | | <kbd>Delete</kbd> |
+| Move a box | Drag it | <kbd>⇧</kbd> and an arrow |
+| Choose several tables | <kbd>⇧</kbd> and drag | |
+
+On Windows and Linux, <kbd>Ctrl</kbd> stands for <kbd>⌘</kbd>. For a touchpad, choose _Touchpad_ in the "?" of the top bar: two fingers then move the diagram, and a pinch zooms.
+
+**Reading the diagram.** A box shows its primary key columns first, in key order, above a line, and the other columns under it (UNIQUE ones too), as IE and IDEF1X draw an entity; a table without a primary key says so above the line. The cells line up in columns: name, marks, description, type, NULL. _Notation_ in the bottom bar draws the relationships in IE or IDEF1X:
 
 - In both, a solid line is an identifying relationship (the foreign key is part of the child's primary key) and a dashed one a non-identifying relationship; rounded corners mark a dependent entity, the child of an identifying relationship. A dotted line is a `REFERENCES` inside a column, which MySQL ignores.
 - **IE**: crow's feet (`||` exactly one, `o|` zero or one, `o<` zero or more). Marks are icons with their text: **FK** foreign key, **UQ** unique, **AS** generated column, **CHECK** a column a `CHECK` constraint uses (point at it to read the expression), **NULL** NULL allowed. The solid and dashed lines and the rounded corners come from IDEF1X, as erwin draws IE.
 - **IDEF1X**, as in FIPS PUB 184: a dot at the child end, with **Z** beside it when the child has one row at most, and a diamond at the parent end when the foreign key can be NULL. Columns carry the standard's notes: **(FK)**, **(AK1)** for an alternate (UNIQUE) key, **(O)** for NULL allowed. The table name stays inside the box, with its menu.
 - Everything is read from the DDL, so only what it enforces is drawn: a foreign key cannot require a child row, so "one or more" never appears.
 
-Each foreign key has its own color, and the dots on its FK marks show it; a composite key draws one line per column pair, each from its own column's row (a column paired with itself in a key to its own table, like `tenant_id → tenant_id`, is a small loop beside its row). The arrow halfway along points from the referencing table to the referenced one. Keys of several columns and indexes are listed under the columns. Point at a table or a line to fade everything unrelated and see the line's label (constraint name, `ON DELETE`) above the boxes; point at a cut comment to read all of it. ⌘K / Ctrl+K searches tables, columns and comments, and the "?" in the top bar explains the marks of the notation in use. The page is built on Primer, GitHub's design system, and follows your OS's light or dark setting.
+Each foreign key has its own color, and the dots on its FK marks show it; a composite key draws one line per column pair, each from its own column's row (a column paired with itself in a key to its own table, like `tenant_id → tenant_id`, is a small loop beside its row). The arrow halfway along points from the referencing table to the referenced one. Keys of several columns and indexes are listed under the columns. Point at a table or a line to fade everything unrelated and see the line's label (constraint name, `ON DELETE`) above the boxes; point at a cut description to read all of it. ⌘K / Ctrl+K searches tables, columns and descriptions, and the "?" in the top bar explains the marks of the notation in use. The page is built on Primer, GitHub's design system, and follows your OS's light or dark setting.
 
-When the diagram and the file disagree (say an agent renamed a column while you were editing its comment), DBdialog refuses the edit with a _conflict_ and shows the latest file, instead of overwriting either side.
+When the diagram and the file disagree (say an agent renamed a column while you were editing its description), DBdialog refuses the edit with a _conflict_ and shows the latest file, instead of overwriting either side.
 
 ## Working with a coding agent
 
@@ -139,6 +161,42 @@ Selected in DBdialog: db/schema.sql line 45 (column status of table purchases)
 ````
 
 A selection goes to each session once; after that, only a new one does. Running servers announce themselves in `~/.dbdialog/servers/` so the hook can find them.
+
+### Commenting to the agent, and suggesting edits
+
+Press _Comment_ in the top bar (or <kbd>C</kbd>), then:
+
+- **Click** what you mean: a table, a column, only its type or its `NULL`, a mark such as `CHECK`, the line of a foreign key, a warning in the sidebar, or an empty place of the diagram.
+- **Drag** an area around several things: rows, tables, lines.
+- **Select** words in the SQL of a table in the sidebar.
+
+Without the mouse, the "…" menu of a table or a row does the same for that one. The agent gets the comment with the lines of the file it is about; its answer shows on the diagram, and the pin of the comment turns solid. Uncheck _Send to the agent_ to keep a note to yourself.
+
+To talk about more than one spot, use **Chat** in the sidebar. Each message carries what is chosen on the diagram: a table, a row, a line, or several tables framed with <kbd>Shift</kbd> and a drag. It reaches the agent the same way, and its answers show there.
+
+The mode in the top bar decides what an edit on the diagram does:
+
+- **Edit** writes it to `schema.sql`, as always.
+- **Suggest** leaves the file alone. The edit waits as a suggestion with its diff; you or the agent apply it, or discard it, and can talk about it first. A suggestion is checked against the file as it is, so one that no longer fits is refused, not forced in.
+- **View** turns editing off and hides comments and suggestions.
+
+There are two ways for comments to reach the agent. The hook above hands over new ones with your next message. Or the agent waits for them, and gets each one as you write it. Each comment says whether the agent has received it. For Claude Code, a line like this in `CLAUDE.md` does it:
+
+```text
+While we work on schema.sql in DBdialog, run `npx dbdialog comments schema.sql --wait` in the background. When it prints a comment, handle it, then run it again.
+```
+
+The agent's side is one command, which talks to the running diagram:
+
+```sh
+npx dbdialog comments schema.sql                       # the open comments and suggested edits
+npx dbdialog comments schema.sql --wait                # wait for the next one, print it, exit
+npx dbdialog comments schema.sql reply 3 "Yes: …"      # answer
+npx dbdialog comments schema.sql resolve 3 "Done: …"   # close it (a suggestion: turn it down)
+npx dbdialog comments schema.sql apply 4               # write a suggested edit to the file
+```
+
+Comments are between you and your agent, so they stay on your machine, in `~/.dbdialog/comments/`, until you clear the closed ones. They are never read from the repository: a comment that came with a clone would reach your agent as your own words.
 
 ## What round-trips
 
@@ -211,6 +269,8 @@ npm run test:e2e                    # browser tests with your installed Chrome (
 npm run verify:mysql                # runs the fixtures in MySQL 8.0 (needs Docker)
 npm run build
 ```
+
+With Claude Code, the first three run by themselves: when Claude is about to stop and the code has changed, a Stop hook (`.claude/hooks/check.mjs`, about 5 seconds) runs lint, types and unit tests, and has it go on when one fails. The `verify` skill (`.claude/skills/verify/`) tells it how to use the app in a browser and what to look for.
 
 ### Testing
 

@@ -2,7 +2,9 @@
 // by context, so the boxes (memoized) re-render only when their own data changes.
 
 import { createContext } from 'react';
+import type { Thing } from '../../core/things';
 import type { ViewKey } from '../../core/view';
+import type { Pin } from '../comments/spots';
 
 /** A cell that can be edited in place. */
 export type EditField = 'table-name' | 'table-comment' | 'name' | 'comment' | 'type';
@@ -34,6 +36,17 @@ export interface DiagramActions {
   ): void;
   /** The "…" menu of a row (column) or of the box itself (column null). */
   openMenu(anchor: HTMLElement, table: string, column: string | null): void;
+  /**
+   * Starts a foreign key from a column, or with a new column of the table (null):
+   * the next click names the other end.
+   */
+  link(table: string, column: string | null): void;
+  /** Opens, beside `anchor`, a new comment on a thing; or the ones there, unless `compose`. */
+  talk(anchor: HTMLElement, thing: Thing, compose: boolean): void;
+  /** Opens what a pin stands for. */
+  openPin(anchor: HTMLElement, pin: Pin): void;
+  /** Shows what a pin is about while it is pointed at; null: no longer. */
+  pointAt(pin: Pin | null): void;
   /** Opens the row for typing a new column, after `after` (null: at the end). */
   openColumnDraft(table: string, after: string | null): void;
   /** Writes a new column; resolves to true when it was written. */

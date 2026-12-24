@@ -14,6 +14,10 @@ export type Inferred =
   | { ok: true; table: string; fk: FkSpec }
   | { ok: false; reason: 'unknown' | 'same-column' | 'exists' };
 
+/** `books (author_id) → authors (id)` */
+export const fkText = (table: string, fk: FkSpec) =>
+  `${table} (${fk.columns.join(', ')}) → ${fk.refTable} (${fk.refColumns.join(', ')})`;
+
 const lower = (s: string) => s.toLowerCase();
 const sameList = (a: string[], b: string[]) =>
   a.length === b.length && a.every((x, i) => lower(x) === lower(b[i] ?? ''));

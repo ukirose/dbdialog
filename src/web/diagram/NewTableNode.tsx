@@ -1,6 +1,6 @@
 import { KeyIcon, PlusIcon, TableIcon, XIcon } from '@primer/octicons-react';
-import type { Node, NodeProps } from '@xyflow/react';
-import { type KeyboardEvent, memo, useContext, useRef, useState } from 'react';
+import { type Node, type NodeProps, useStore } from '@xyflow/react';
+import { type KeyboardEvent, memo, useContext, useEffect, useRef, useState } from 'react';
 import { t } from '../i18n';
 import { type DiagramActions, DiagramContext, type NewTableColumn } from './context';
 import { textWidth } from './TableNode';
@@ -23,7 +23,7 @@ const blank = (): NewTableColumn => ({
  * A table being written on the diagram: name, comment and any number of
  * columns. Nothing touches the file until "Create" writes one CREATE TABLE.
  */
-export const NewTableNode = memo(function NewTableNode(_: NodeProps<NewTableNodeType>) {
+export const NewTableNode = memo(function NewTableNode({ id }: NodeProps<NewTableNodeType>) {
   const act = useContext(DiagramContext) as DiagramActions;
   const [name, setName] = useState('');
   const [comment, setComment] = useState('');
@@ -32,6 +32,11 @@ export const NewTableNode = memo(function NewTableNode(_: NodeProps<NewTableNode
     blank(),
   ]);
   const box = useRef<HTMLDivElement>(null);
+  // React Flow keeps a new box hidden until it is measured, and a hidden field takes no focus.
+  const shown = useStore((s) => s.nodeLookup.get(id)?.measured.width !== undefined);
+  useEffect(() => {
+    if (shown) box.current?.querySelector('input')?.focus({ preventScroll: true });
+  }, [shown]);
   const filled = rows.filter((r) => r.name.trim() !== '');
   const ready = name.trim() !== '' && filled.length > 0;
 
@@ -66,13 +71,10 @@ export const NewTableNode = memo(function NewTableNode(_: NodeProps<NewTableNode
       placeholder?: string;
       row: number | null;
       list?: string;
-      focus?: boolean;
     },
   ) => (
     <input
       className={`cell-input nodrag nopan${opts.mono ? ' is-mono' : ''}`}
-      // biome-ignore lint/a11y/noAutofocus: the box appears because the user asked to add a table
-      autoFocus={opts.focus}
       aria-label={label}
       placeholder={opts.placeholder}
       list={opts.list}
@@ -92,7 +94,6 @@ export const NewTableNode = memo(function NewTableNode(_: NodeProps<NewTableNode
             mono: true,
             placeholder: t('newTable.namePlaceholder'),
             row: null,
-            focus: true,
           })}
         </div>
         <div className="thead-comment is-editing">

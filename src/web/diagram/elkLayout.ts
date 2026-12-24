@@ -8,6 +8,7 @@
 import type { ElkExtendedEdge, ElkNode, ElkPort } from 'elkjs/lib/elk-api';
 import type { LayoutRoute, Position, ViewTable } from '../../core/view';
 import { fkKey } from './colors';
+import { toGrid } from './geometry';
 
 /** A box as the browser drew it: its size and the center of each row, from its top. */
 export interface Measured {
@@ -160,7 +161,7 @@ export async function elkLayout(
   const positions: Record<string, Position> = {};
   for (const c of graph.children ?? []) {
     const name = tableOf.get(c.id);
-    if (name) positions[name] = { x: Math.round(c.x ?? 0), y: Math.round(c.y ?? 0) };
+    if (name) positions[name] = { x: toGrid(c.x ?? 0), y: toGrid(c.y ?? 0) };
   }
   const routes: Record<string, LayoutRoute> = {};
   for (const e of graph.edges ?? []) {
@@ -169,8 +170,13 @@ export async function elkLayout(
     const child = pair && positions[pair.child];
     const parent = pair && positions[pair.parent];
     if (!pair || !s || !child || !parent) continue;
+    // The ends are on the sides of the boxes, whose widths are not on the grid.
     const points = [s.startPoint, ...(s.bendPoints ?? []), s.endPoint].map(
-      (q) => [Math.round(q.x), Math.round(q.y)] as [number, number],
+      (q, i, all) =>
+        [i === 0 || i === all.length - 1 ? Math.round(q.x) : toGrid(q.x), toGrid(q.y)] as [
+          number,
+          number,
+        ],
     );
     // Drawn from the child to the parent, like every foreign key line.
     if (!pair.closes) points.reverse();

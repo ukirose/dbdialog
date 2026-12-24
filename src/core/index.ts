@@ -14,10 +14,13 @@ export {
   type OpErrorCode,
 } from './ops';
 export { parseSchema } from './parser';
+export { applyPossible, newProblem } from './refusals';
 export {
   describeSelection,
   type Selection,
   type SelectionSpot,
   selectionSpot,
 } from './selection';
+export * from './things';
+export * from './threads';
 export * from './view';

@@ -9,11 +9,19 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { expect, type Page, test } from '@playwright/test';
+import { expect, type Locator, type Page, test } from '@playwright/test';
 
 const file = process.env.DBDIALOG_E2E_FILE as string;
 const original = readFileSync('test/fixtures/library.sql', 'utf8');
 const read = () => readFileSync(file, 'utf8');
+/** The layout file; empty while it is not there, or only half written. */
+const savedLayout = (): { tables?: Record<string, { w?: number }>; routes?: object } => {
+  try {
+    return JSON.parse(readFileSync(`${file}.layout.json`, 'utf8'));
+  } catch {
+    return {};
+  }
+};
 
 test.beforeEach(async ({ page }) => {
   // Every test starts from the fixture, whatever the previous one wrote, in IE.
@@ -37,14 +45,14 @@ test.beforeEach(async ({ page }) => {
 
 const node = (page: Page, name: string) => page.locator(`.react-flow__node[data-id="${name}"]`);
 
-async function drag(page: Page, from: string, fromHandle: string, to: string, toHandle: string) {
-  const a = await node(page, from).locator(`[data-handleid="${fromHandle}"]`).boundingBox();
-  const b = await node(page, to).locator(`[data-handleid="${toHandle}"]`).boundingBox();
-  if (!a || !b) throw new Error('handle not found');
-  await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
-  await page.mouse.down();
-  await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 12 });
-  await page.mouse.up();
+const rowOf = (page: Page, table: string, column: string) =>
+  node(page, table).locator(`.trow[data-column="${column}"]`);
+
+/** Starts a foreign key at a column; the next click names its other end. */
+async function linkFrom(page: Page, table: string, column: string) {
+  await rowOf(page, table, column).click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Make a foreign key…' }).click();
+  await expect(page.locator('.line-preview')).toBeVisible();
 }
 
 test('a comment typed in place rewrites only that part of schema.sql', async ({ page }) => {
@@ -79,11 +87,12 @@ test('an edit made to the file shows up in the diagram without a reload', async 
   await expect(node(page, 'tenants')).toContainText('created_at');
 });
 
-test('a line drawn from a column to the column it references writes the foreign key at once', async ({
+test('two columns are joined by two clicks, and the foreign key is written at once', async ({
   page,
 }) => {
   const before = read();
-  await drag(page, 'member_codes', 'r:tenant_id', 'tenants', 'l:ID');
+  await linkFrom(page, 'member_codes', 'tenant_id');
+  await rowOf(page, 'tenants', 'ID').click();
   await expect
     .poll(read)
     .toBe(
@@ -95,7 +104,7 @@ test('a line drawn from a column to the column it references writes the foreign 
   await expect(page.getByRole('status')).toContainText('tenants (ID)');
 });
 
-test('a line to one column of a composite key completes it by name, and Undo takes it back', async ({
+test('one column of a composite key brings the others by name, and Undo takes it back', async ({
   page,
 }) => {
   const memoEnd = '  loan_id   BIGINT UNSIGNED NOT NULL,\n  PRIMARY KEY (ID)\n);\n';
@@ -107,8 +116,9 @@ test('a line to one column of a composite key completes it by name, and Undo tak
   await page.getByRole('button', { name: 'Fit view' }).click();
   await page.waitForTimeout(500);
   const before = read();
-  // Drawn backwards, from the referenced column: the direction is still right.
-  await drag(page, 'loans', 'r:ID', 'loan_notes', 'l:loan_id');
+  // Backwards, from the referenced column: the direction is still right.
+  await linkFrom(page, 'loans', 'ID');
+  await rowOf(page, 'loan_notes', 'loan_id').click();
   await expect
     .poll(read)
     .toBe(
@@ -118,6 +128,277 @@ test('a line to one column of a composite key completes it by name, and Undo tak
       ),
     );
   await page.getByRole('status').getByRole('button', { name: 'Undo' }).click();
+  await expect.poll(read).toBe(before);
+});
+
+test('while a foreign key is made, the diagram shows what a click will write', async ({ page }) => {
+  const before = read();
+  const says = page.locator('.line-preview');
+  const line = page.locator('.new-line path');
+  const chosen = page.locator('.fk-edge.is-active');
+  await linkFrom(page, 'loans', 'member_id');
+  await page.mouse.move(...(await emptyPlace(page)), { steps: 4 });
+  await expect(says).toHaveText('Foreign key: click the other column or table (Esc to stop)');
+  // As the finished lines are: dashed, square, and on the dots of the background.
+  await expect(line).toHaveCSS('stroke-dasharray', '5px, 4px');
+  const path = (await line.getAttribute('d')) ?? '';
+  const points = [...path.matchAll(/(?:M|L|Q [^ ]+) ([-\d.]+),([-\d.]+)/g)].map((m) => [
+    Number(m[1]),
+    Number(m[2]),
+  ]);
+  const [x, y] = points.at(-1) as [number, number];
+  expect([x % 16, y % 16].map(Math.abs)).toEqual([8, 8]);
+  await expect(chosen).toHaveCount(0);
+
+  // Over a column it can end at: the foreign key itself, as it will be.
+  await rowOf(page, 'tenants', 'ID').hover();
+  await expect(says).toHaveText('Foreign key loans (member_id) → tenants (ID)');
+  await expect(line).toHaveCount(0);
+  await expect(chosen).toHaveCount(1);
+  // Completed by name it is one the file has; with Alt it is another.
+  await rowOf(page, 'members', 'ID').hover();
+  await expect(says).toHaveText('That foreign key is already there.');
+  await expect(chosen).toHaveCount(0);
+  await page.keyboard.down('Alt');
+  await expect(says).toHaveText('Foreign key loans (member_id) → members (ID)');
+  await page.keyboard.up('Alt');
+  await expect(says).toHaveText('That foreign key is already there.');
+
+  await rowOf(page, 'tenants', 'ID').hover();
+  await expect(chosen).toHaveCount(1);
+  await page.keyboard.press('Escape');
+  await expect(says).toHaveCount(0);
+  await expect(chosen).toHaveCount(0);
+  expect(read()).toBe(before);
+});
+
+test('what MySQL refuses cannot be chosen, and the reason is there', async ({ page }) => {
+  const before = read();
+  const says = page.locator('.line-preview');
+  const row = (table: string, column: string) => rowOf(page, table, column);
+  // From a VARCHAR: no number can be its other end.
+  await linkFrom(page, 'loans', 'status');
+  await expect(row('members', 'ID')).toHaveClass(/is-out/);
+  await expect(row('delivery_methods', 'kind')).not.toHaveClass(/is-out/);
+  await expect(row('loans', 'status')).not.toHaveClass(/is-out/);
+  await row('members', 'ID').hover();
+  await expect(says).toHaveText('VARCHAR(6) and BIGINT UNSIGNED cannot be joined');
+  // A click there does nothing: another column can be clicked.
+  await row('members', 'ID').click();
+  await expect(says).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(row('members', 'ID')).not.toHaveClass(/is-out/);
+  // There is no other DECIMAL.
+  await linkFrom(page, 'loans', 'fee');
+  await page.mouse.move(...(await emptyPlace(page)), { steps: 4 });
+  await expect(says).toHaveText('No column can be joined to this one');
+  await page.keyboard.press('Escape');
+  // From a number: to a key only.
+  await linkFrom(page, 'loan_files', 'loan_id');
+  await expect(row('members', 'ID')).not.toHaveClass(/is-out/);
+  await expect(row('loans', 'address_id')).toHaveClass(/is-out/);
+  await row('loans', 'address_id').hover();
+  await expect(says).toHaveText('address_id of loans is neither a primary key nor UNIQUE');
+  await page.keyboard.press('Escape');
+  expect(read()).toBe(before);
+
+  // In the menu of a row, and in the sidebar.
+  await row('members', 'name').click({ button: 'right' });
+  const auto = page.getByRole('menuitemcheckbox', { name: 'AUTO_INCREMENT' });
+  await expect(auto).toHaveAttribute('aria-disabled', 'true');
+  await expect(page.getByRole('menuitemcheckbox', { name: 'UNIQUE' })).not.toHaveAttribute(
+    'aria-disabled',
+    'true',
+  );
+  await page.keyboard.press('Escape');
+  await row('members', 'ID').click({ button: 'right' });
+  await expect(page.getByRole('menuitemcheckbox', { name: 'Primary key' })).toHaveAttribute(
+    'aria-disabled',
+    'true',
+  );
+  await page.keyboard.press('Escape');
+  const actions = page.locator('#dbdialog-panel').getByLabel('ON DELETE').first();
+  const off = actions.locator('option:disabled');
+  await expect(off).toHaveText(['SET NULL (the column is NOT NULL)']);
+});
+
+test('joined columns change their type together, and a type MySQL lacks is refused', async ({
+  page,
+}) => {
+  const before = read();
+  const type = node(page, 'member_addresses').locator('.trow[data-column="ID"] .cell-type');
+  const write = async (text: string) => {
+    await type.dblclick();
+    await page.locator('.cell-input').fill(text);
+    await page.keyboard.press('Enter');
+  };
+  await write('NUMBER');
+  await expect(page.getByRole('alert')).toContainText('MySQL has no type NUMBER');
+  expect(read()).toBe(before);
+  await write('INT UNSIGNED');
+  await expect(page.getByRole('status')).toContainText('the 2 columns that are joined');
+  await expect.poll(read).toContain('address_id         INT UNSIGNED NULL');
+  await page.keyboard.press('Control+z');
+  await expect.poll(read).toBe(before);
+});
+
+test('a foreign key can bring its column, which shows before it is written', async ({ page }) => {
+  const before = read();
+  const says = page.locator('.line-preview');
+  const column = rowOf(page, 'member_codes', 'member_id');
+  const written = async () => {
+    await expect
+      .poll(read)
+      .toMatch(
+        /CREATE TABLE member_codes \([^;]*\n {2}member_id +BIGINT UNSIGNED NOT NULL,\n[^;]* FOREIGN KEY \(tenant_id, member_id\) REFERENCES members \(tenant_id, ID\)/,
+      );
+    await expect(column).toBeVisible();
+    await page.keyboard.press('Control+z'); // Both at once.
+    await expect.poll(read).toBe(before);
+    await expect(column).toHaveCount(0);
+  };
+  // From the table that gets it, to the one it references.
+  await node(page, 'member_codes').locator('.thead-name').click();
+  await node(page, 'member_codes').getByRole('button', { name: 'Foreign key' }).click();
+  await expect(says).toHaveText('Foreign key: click the table it references (Esc to stop)');
+  await node(page, 'members').locator('.thead-name').hover();
+  await expect(says).toHaveText(
+    'Foreign key member_codes (tenant_id, member_id) → members (tenant_id, ID) New column: member_id BIGINT UNSIGNED',
+    { useInnerText: true },
+  );
+  await expect(column).toBeVisible();
+  // The label leaves the row in sight that the line ends at.
+  const label = await says.boundingBox();
+  const key = await rowOf(page, 'members', 'ID').boundingBox();
+  expect((label?.y ?? 0) + (label?.height ?? 0)).toBeLessThan(key?.y ?? 0);
+  await page.mouse.move(...(await emptyPlace(page)), { steps: 4 });
+  await expect(column).toHaveCount(0);
+  expect(read()).toBe(before);
+  await node(page, 'members').locator('.thead-name').click();
+  await written();
+
+  // From the key, to the table that gets the column.
+  await linkFrom(page, 'members', 'ID');
+  await node(page, 'member_codes').locator('.thead-name').hover();
+  await expect(says).toContainText('New column: member_id');
+  await expect(column).toBeVisible();
+  await node(page, 'member_codes').locator('.thead-name').click();
+  await written();
+});
+
+test('a renamed column keeps its lines', async ({ page }) => {
+  const lines = page.locator('[data-testid^="rf__edge-loans"]');
+  const all = await lines.count();
+  await rowOf(page, 'loans', 'address_id').locator('.cell-name').dblclick();
+  // As long as before: the box keeps its size.
+  await page.locator('.cell-input').fill('address_ix');
+  await page.keyboard.press('Enter');
+  await expect(rowOf(page, 'loans', 'address_ix')).toBeVisible();
+  await expect.poll(read).toContain('FOREIGN KEY (tenant_id, member_id, address_ix)');
+  await expect(lines).toHaveCount(all);
+});
+
+/** A point of the diagram with no box, no line and no bar on it. */
+const emptyPlace = (page: Page) =>
+  page.locator('.canvas').evaluate((canvas) => {
+    const r = canvas.getBoundingClientRect();
+    for (let y = r.top + 40; y < r.bottom - 120; y += 20)
+      for (let x = r.left + 40; x < r.right - 220; x += 20)
+        if (document.elementFromPoint(x, y)?.matches('.react-flow__pane')) return [x, y];
+    return [0, 0];
+  }) as Promise<[number, number]>;
+
+test('a right-click opens the menu of what is under the pointer', async ({ page }) => {
+  const before = read();
+  const item = (name: string) => page.getByRole('menuitem', { name });
+  const [x, y] = await emptyPlace(page);
+  await page.mouse.click(x, y, { button: 'right' });
+  await expect(item('Undo')).toHaveAttribute('aria-disabled', 'true');
+  await item('Add a table here').click();
+  const added = page.locator('.tnode.is-new');
+  await expect(added.getByRole('textbox', { name: 'Table name' })).toBeFocused();
+  await added.getByRole('button', { name: 'Cancel' }).click();
+  await page.keyboard.press('Shift+1'); // Adding had zoomed in.
+  await page.waitForTimeout(500);
+
+  const [lx, ly] = await middle(page.locator('[data-testid^="rf__edge-loan_files"] path').first());
+  await page.mouse.click(lx, ly, { button: 'right' });
+  await expect(item('Go to loans, the referenced table')).toBeVisible();
+  await item('Delete this foreign key').click();
+  await expect.poll(read).not.toContain('REFERENCES loans (tenant_id, ID)');
+  await page.mouse.click(...(await emptyPlace(page)), { button: 'right' });
+  await item('Undo').click();
+  await expect.poll(read).toBe(before);
+
+  // While a menu is open, a right-click elsewhere opens the one of that place.
+  await node(page, 'members').locator('.thead-name').click({ button: 'right' });
+  await expect(item('Make an index…')).toBeVisible();
+  await node(page, 'loans').locator('[data-column="fee"]').click({ button: 'right' });
+  await expect(page.getByRole('menu')).toHaveCount(1);
+  await item('Change the type').click();
+  const field = page.locator('.cell-input');
+  await expect(field).toHaveValue('DECIMAL(15,0)');
+  // A field keeps the browser's menu, to paste.
+  const own = (on: Locator) =>
+    on.evaluate(
+      (el) => !el.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })),
+    );
+  expect(await own(field)).toBe(false);
+  await page.keyboard.press('Escape');
+});
+
+test('the right button, held, moves the diagram from over a box too', async ({ page }) => {
+  const view = () =>
+    page.locator('.react-flow__viewport').evaluate((el) => {
+      const m = new DOMMatrix(getComputedStyle(el).transform);
+      return { x: Math.round(m.e), y: Math.round(m.f), zoom: m.a };
+    });
+  const from = await view();
+  const [x, y] = await middle(node(page, 'loans').locator('[data-column="fee"]'));
+  await page.mouse.move(x, y);
+  await page.mouse.down({ button: 'right' });
+  await page.mouse.move(x + 40, y + 10);
+  await page.mouse.move(x + 120, y - 60, { steps: 4 });
+  await page.mouse.up({ button: 'right' });
+  expect(await view()).toEqual({ x: from.x + 120, y: from.y - 60, zoom: from.zoom });
+  await page.waitForTimeout(200);
+  await expect(page.getByRole('menu')).toHaveCount(0);
+  await expect(page.locator('.tnode.is-selected')).toHaveCount(0);
+});
+
+test('a foreign key can be given up, and the view moved while it is made', async ({ page }) => {
+  const before = read();
+  const says = page.locator('.line-preview');
+  await linkFrom(page, 'loan_files', 'loan_id');
+  await expect(says).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(says).toHaveCount(0);
+  await linkFrom(page, 'loan_files', 'loan_id');
+  await page.mouse.click(...(await emptyPlace(page)));
+  await expect(says).toHaveCount(0);
+  // Not the second click of what was given up.
+  await rowOf(page, 'members', 'ID').click();
+  await expect(rowOf(page, 'members', 'ID')).toHaveClass(/is-chosen/);
+  expect(read()).toBe(before);
+
+  await linkFrom(page, 'loan_files', 'loan_id');
+  const place = () => page.locator('.react-flow__viewport').getAttribute('style');
+  const was = await place();
+  const [x, y] = await emptyPlace(page);
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 60, y + 20, { steps: 4 });
+  await page.mouse.up();
+  expect(await place()).not.toBe(was);
+  await rowOf(page, 'members', 'ID').hover();
+  await expect(says).toHaveText(
+    'Foreign key loan_files (tenant_id, loan_id) → members (tenant_id, ID)',
+  );
+  await rowOf(page, 'members', 'ID').click();
+  await expect
+    .poll(read)
+    .toContain('  FOREIGN KEY (tenant_id, loan_id) REFERENCES members (tenant_id, ID)');
+  await page.keyboard.press('Control+z');
   await expect.poll(read).toBe(before);
 });
 
@@ -154,8 +435,8 @@ test('a new table is written on the diagram with several columns, as one CREATE 
   const before = read();
   await page.getByRole('button', { name: 'Add table' }).click();
   const box = page.locator('.tnode.is-new');
-  await expect(box).toBeVisible();
-  await box.getByRole('textbox', { name: 'Table name' }).fill('notes');
+  await expect(box.getByRole('textbox', { name: 'Table name' })).toBeFocused();
+  await page.keyboard.type('notes');
   const row = (i: number) => box.locator(`[data-row="${i}"]`);
   await row(1).getByRole('textbox', { name: 'Name' }).fill('body');
   await row(1).getByRole('combobox', { name: 'Type' }).fill('TEXT');
@@ -184,6 +465,7 @@ test('the page starts in English and remembers a switch to Japanese', async ({ p
   );
   await page.getByRole('combobox', { name: 'language' }).selectOption('ja');
   await expect(page.getByRole('button', { name: '表を追加' })).toBeVisible();
+  await expect(page.locator('html')).toHaveAttribute('lang', 'ja');
   // The boxes are re-drawn in the new language too.
   await expect(node(page, 'members').locator('.mark-fk')).toHaveAttribute('data-tip', /^外部キー/);
   await page.reload();
@@ -244,6 +526,29 @@ test('the cells of a box line up in columns', async ({ page }) => {
       .evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().left)));
     expect(new Set(lefts).size, name).toBe(1);
   }
+});
+
+test('every text is in one of the two fonts of the page, select boxes and SQL too', async ({
+  page,
+}) => {
+  await node(page, 'loans').locator('.thead-name').click();
+  await expect(page.locator('.sql')).toBeVisible();
+  const others = await page.evaluate(() => {
+    const probe = document.body.appendChild(document.createElement('i'));
+    const fonts = ['--fontStack-sansSerif', '--fontStack-monospace'].map((name) => {
+      probe.style.fontFamily = `var(${name})`;
+      return getComputedStyle(probe).fontFamily;
+    });
+    probe.remove();
+    const hasText = (el: Element) =>
+      el.matches('input, select, textarea') ||
+      [...el.childNodes].some((n) => n.nodeType === Node.TEXT_NODE && n.textContent?.trim());
+    return [...document.querySelectorAll('body *')]
+      .filter((el) => el.checkVisibility() && hasText(el))
+      .map((el) => `${el.tagName}: ${getComputedStyle(el).fontFamily}`)
+      .filter((text) => !fonts.some((font) => text.endsWith(`: ${font}`)));
+  });
+  expect([...new Set(others)]).toEqual([]);
 });
 
 test('every mark is an icon with its text', async ({ page }) => {
@@ -352,12 +657,7 @@ test('a box keeps the width it is dragged to, in the layout file', async ({ page
   await page.mouse.down();
   await page.mouse.move(grip.x + grip.width / 2 + 120, grip.y + grip.height / 2, { steps: 8 });
   await page.mouse.up();
-  const layout = `${file}.layout.json`;
-  await expect
-    .poll(() =>
-      existsSync(layout) ? JSON.parse(readFileSync(layout, 'utf8')).tables.tenants?.w : 0,
-    )
-    .toBeGreaterThan(w0);
+  await expect.poll(() => savedLayout().tables?.tenants?.w ?? 0).toBeGreaterThan(w0);
 });
 
 /** Points along every line that fall inside a box (its border excluded), as "line in box". */
@@ -393,15 +693,7 @@ test('the automatic layout routes every line around the boxes, and keeps it afte
   page,
 }) => {
   await page.getByRole('button', { name: 'Auto layout' }).click();
-  await page.getByRole('alertdialog').getByRole('button', { name: 'Auto layout' }).click();
-  const layout = `${file}.layout.json`;
-  await expect
-    .poll(() =>
-      existsSync(layout)
-        ? Object.keys(JSON.parse(readFileSync(layout, 'utf8')).routes ?? {}).length
-        : 0,
-    )
-    .toBeGreaterThan(10);
+  await expect.poll(() => Object.keys(savedLayout().routes ?? {}).length).toBeGreaterThan(10);
   await page.waitForTimeout(600);
   expect(await linesBehindBoxes(page)).toEqual([]);
   await page.reload();
@@ -599,4 +891,781 @@ test('`dbdialog snapshot` saves the agent view as a PNG and prints how to read i
   expect(readFileSync(out).subarray(1, 4).toString()).toBe('PNG');
   // Nothing is written next to the schema.
   expect(readdirSync(dir).sort()).toEqual(['er.png', 'schema.sql']);
+});
+
+const api = (page: Page, path: string, data: unknown) =>
+  page.request.post(path, { headers: { 'X-Dbdialog': '1' }, data });
+
+async function setMode(page: Page, from: string, to: string) {
+  await page.getByRole('button', { name: `Mode: ${from}` }).click();
+  await page.getByRole('menuitemradio', { name: new RegExp(`^${to}`) }).click();
+}
+
+const onColumn = (table: string, column: string) => ({
+  things: [{ kind: 'column', table, column, part: null }],
+  place: null,
+});
+
+async function clearThreads(page: Page) {
+  const state = await (await page.request.get('/api/state')).json();
+  for (const x of state.threads as { id: number; closed: string | null }[])
+    if (!x.closed) await api(page, '/api/threads/resolve', { id: x.id });
+  await api(page, '/api/threads/clear', {});
+}
+
+test('a comment on a row goes to the agent, whose answer shows on its pin', async ({ page }) => {
+  await clearThreads(page);
+  const row = node(page, 'loans').locator('.trow[data-column="status"]');
+  await row.click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Comment to the agent…' }).click();
+  const card = page.getByRole('dialog', { name: 'Discussion' });
+  const input = card.getByRole('textbox');
+  await expect(input).toBeFocused();
+  await input.fill('Is six characters enough?');
+  // A stray click outside keeps what was typed.
+  await page.keyboard.press('Escape');
+  await expect(card).toHaveCount(0);
+  await row.click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Comment to the agent…' }).click();
+  await expect(input).toHaveValue('Is six characters enough?');
+  await input.press('Control+Enter');
+  await expect(card).toHaveCount(0);
+  await row.locator('.pin').click();
+  await expect(card.locator('.talk-status')).toHaveText('not received yet');
+  await page.keyboard.press('Escape');
+
+  const got = await (await api(page, '/api/threads/take', { session: 'e2e-talk' })).json();
+  expect(got[0].spots[0].label).toBe('column status of table loans');
+  await api(page, '/api/threads/reply', { id: got[0].thread.id, by: 'agent', text: 'Yes, it is.' });
+  await expect(page.getByRole('status')).toContainText('Yes, it is.');
+  await expect(row.locator('.pin.is-answered')).toBeVisible();
+  await row.locator('.pin').click();
+  await expect(card.locator('.talk-status')).toHaveText('received');
+  await expect(card).toContainText('Yes, it is.');
+  await card.getByRole('button', { name: 'Resolve' }).click();
+  await expect(row.locator('.pin')).toHaveCount(0);
+  await expect(card).toHaveCount(0);
+  await clearThreads(page);
+});
+
+/** The middle of an element on the screen; of a line, a point on it. */
+async function middle(on: Locator): Promise<[number, number]> {
+  return on.first().evaluate((el) => {
+    if (el instanceof SVGPathElement) {
+      const p = el.getPointAtLength(el.getTotalLength() / 2);
+      const { x, y } = p.matrixTransform(el.getScreenCTM() ?? undefined);
+      return [x, y] as [number, number];
+    }
+    const r = el.getBoundingClientRect();
+    return [r.left + r.width / 2, r.top + r.height / 2] as [number, number];
+  });
+}
+
+test('in the comment mode a click comments on what it hits, whatever it is, and does nothing else', async ({
+  page,
+}) => {
+  await clearThreads(page);
+  const mode = page.getByRole('button', { name: 'Comment', exact: true });
+  const card = page.getByRole('dialog', { name: 'Discussion' });
+  const row = node(page, 'loans').locator('.trow[data-column="status"]');
+  const line = page.locator('[data-testid^="rf__edge-loan_files"] .react-flow__edge-path');
+  const comment = async (at: [number, number], about: string | RegExp) => {
+    await page.mouse.click(...at);
+    await expect(card.locator('.talk-spot')).toHaveText(about);
+    await expect(card.getByRole('textbox')).toBeFocused();
+    await page.keyboard.type('why?');
+    await page.keyboard.press('Control+Enter');
+    await expect(card).toHaveCount(0);
+  };
+  await mode.click();
+  await comment(await middle(row.locator('.cell-type')), 'loans.status › Type');
+  await expect(row.locator('.pin')).toBeVisible();
+  await comment(
+    await middle(row.locator('.mark-check')),
+    "loans › CHECK (status IN ('new', 'active', 'closed'))",
+  );
+  await comment(await middle(line), 'loan_files (tenant_id, loan_id) → loans');
+  await expect(page.locator('.loose-pin .pin')).toHaveCount(1);
+  const box = await node(page, 'tenants').boundingBox();
+  if (!box) throw new Error('no box');
+  const empty: [number, number] = [box.x + box.width / 2, box.y - 40];
+  await comment(empty, /^Empty place near .*tenants/);
+  const pin = await page.locator('.loose-pin.is-place .pin').boundingBox();
+  expect(
+    Math.hypot((pin?.x ?? 0) - empty[0], (pin?.y ?? 0) + (pin?.height ?? 0) - empty[1]),
+  ).toBeLessThan(4);
+  // No click chose a table or opened a field.
+  await row.locator('.cell-type').dblclick();
+  await expect(page.locator('.tnode.is-selected, .cell-input')).toHaveCount(0);
+  // One Escape for the card, one for the mode.
+  await page.keyboard.press('Escape');
+  await expect(card).toHaveCount(0);
+  await expect(mode).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('Escape');
+  await expect(mode).toHaveAttribute('aria-pressed', 'false');
+  await row.locator('.cell-type').click();
+  await expect(node(page, 'loans').locator('.tnode.is-selected')).toBeVisible();
+
+  const got = await (await api(page, '/api/threads/take', { session: 'e2e-any' })).json();
+  expect(got.map((x: { spots: { label: string }[] }) => x.spots[0]?.label)).toEqual([
+    'the type of column status of table loans',
+    "CHECK (status IN ('new', 'active', 'closed')) of table loans",
+    'foreign key (tenant_id, loan_id) → loans (tenant_id, ID) of table loan_files',
+    undefined,
+  ]);
+  await clearThreads(page);
+});
+
+test('an area drawn on the diagram comments on all that is in it', async ({ page }) => {
+  await clearThreads(page);
+  const box = node(page, 'loans');
+  const rows = ['number', 'member_id', 'delivery_method_id'];
+  const rowOf = (name: string) => box.locator(`.trow[data-column="${name}"]`);
+  const before = await box.boundingBox();
+  const [from, to] = [
+    await rowOf('number').boundingBox(),
+    await rowOf(rows[2] ?? '').boundingBox(),
+  ];
+  if (!from || !to) throw new Error('no rows');
+  await page.keyboard.press('c');
+  await page.mouse.move(from.x - 12, from.y + 2);
+  await page.mouse.down();
+  await page.mouse.move(to.x + to.width / 2, to.y + to.height - 2, { steps: 6 });
+  await expect(page.locator('.trow[data-target]')).toHaveCount(3);
+  await page.mouse.up();
+  const card = page.getByRole('dialog', { name: 'Discussion' });
+  await expect(card.locator('.talk-spot')).toHaveText(rows.map((x) => `loans.${x}`).join(', '));
+  await page.keyboard.type('Are these three one thing?');
+  await page.keyboard.press('Control+Enter');
+  await page.keyboard.press('Escape');
+  // It drew an area: it did not move the box.
+  expect(await box.boundingBox()).toEqual(before);
+
+  const got = await (await api(page, '/api/threads/take', { session: 'e2e-area' })).json();
+  expect(got[0].spots.map((x: { label: string }) => x.label)).toEqual(
+    rows.map((x) => `column ${x} of table loans`),
+  );
+  // Its pin is at the corner of the rows, and shows them again.
+  const pin = page.locator('.loose-pin .pin');
+  await page.mouse.move(5, 5);
+  await expect(page.locator('[data-target]')).toHaveCount(0);
+  await pin.hover();
+  await expect(page.locator('.trow[data-target]')).toHaveCount(3);
+  await pin.click();
+  await expect(card).toContainText('Are these three one thing?');
+  await page.keyboard.press('Escape');
+  await clearThreads(page);
+});
+
+test('words selected in the SQL of a table are commented on as they are', async ({ page }) => {
+  await clearThreads(page);
+  await node(page, 'loans').locator('.thead-name').click();
+  await page.getByRole('button', { name: 'Comment', exact: true }).first().click();
+  const sql = page.locator('.sql');
+  await sql.scrollIntoViewIfNeeded();
+  // From the start of DEFAULT to the end of the line.
+  const [x, y, end] = await sql.evaluate((el) => {
+    const word = [...el.querySelectorAll('span')].find((s) => s.textContent === 'DEFAULT');
+    const next = word?.nextElementSibling?.nextElementSibling;
+    word?.scrollIntoView({ block: 'center', inline: 'center' });
+    const [a, b] = [word?.getBoundingClientRect(), next?.getBoundingClientRect()];
+    return [(a?.left ?? 0) + 1, ((a?.top ?? 0) + (a?.bottom ?? 0)) / 2, (b?.right ?? 0) - 1];
+  });
+  await page.mouse.move(x ?? 0, y ?? 0);
+  await page.mouse.down();
+  await page.mouse.move(end ?? 0, y ?? 0, { steps: 6 });
+  await page.mouse.up();
+  const card = page.getByRole('dialog', { name: 'Discussion' });
+  await expect(card.locator('.talk-spot')).toHaveText("loans › “DEFAULT 'new'”");
+  await page.keyboard.type('Why this one?');
+  await page.keyboard.press('Control+Enter');
+  await expect(card).toHaveCount(0);
+  const got = await (await api(page, '/api/threads/take', { session: 'e2e-sql' })).json();
+  expect(got[0].spots[0]).toMatchObject({
+    label: `"DEFAULT 'new'" in the SQL of table loans`,
+    text: "  status             VARCHAR(6) NOT NULL DEFAULT 'new',",
+  });
+  await clearThreads(page);
+});
+
+test('boxes move on a grid, and rows brought to one height are joined by a straight line', async ({
+  page,
+}) => {
+  const place = (name: string) =>
+    node(page, name).evaluate((el) => {
+      const { e, f } = new DOMMatrix((el as HTMLElement).style.transform);
+      return [e, f];
+    });
+  const middles = await page
+    .locator('.trow[data-column]')
+    .evaluateAll((els) =>
+      (els as HTMLElement[]).map((el) => (1 + el.offsetTop + el.offsetHeight / 2) % 8),
+    );
+  expect(new Set(middles)).toEqual(new Set([0]));
+  const height = async (name: string, column: string) =>
+    (await middle(node(page, name).locator(`.trow[data-column="${column}"]`)))[1];
+  // Off by a pixel or two, as by hand.
+  const by = (await height('tenants', 'ID')) - (await height('members', 'tenant_id'));
+  const [x, y] = await middle(node(page, 'members').locator('.thead-name'));
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x, y + 2); // starts the drag
+  await page.mouse.move(x, y + by + 2, { steps: 5 });
+  await page.mouse.up();
+  for (const name of ['tenants', 'members', 'loans'])
+    for (const at of await place(name)) expect(Math.abs(at % 8)).toBe(0);
+  expect(await height('members', 'tenant_id')).toBeCloseTo(await height('tenants', 'ID'), 0);
+  const path = page.locator('[data-testid^="rf__edge-members"] .react-flow__edge-path').first();
+  expect(await path.evaluate((el) => (el as SVGPathElement).getBBox().height)).toBeLessThan(1);
+});
+
+test('the wheel zooms where the pointer is; with a touchpad, two fingers move the diagram', async ({
+  page,
+}) => {
+  const view = () =>
+    page.locator('.react-flow__viewport').evaluate((el) => {
+      const m = new DOMMatrix(getComputedStyle(el).transform);
+      return { y: Math.round(m.f), zoom: m.a };
+    });
+  const row = node(page, 'loans').locator('.trow[data-column="fee"]');
+  const [x, y] = await middle(row);
+  await page.mouse.move(x, y);
+  const { zoom } = await view();
+  await page.mouse.wheel(0, 100); // As a wheel turned by a step.
+  await expect.poll(async () => (await view()).zoom / zoom).toBeCloseTo(2 ** -0.25, 3);
+  const [x2, y2] = await middle(row);
+  expect(Math.hypot(x2 - x, y2 - y)).toBeLessThan(2);
+  await expect(page.getByRole('status')).toHaveCount(0);
+
+  // Scrolling as a touchpad does it zooms too, and says once how to change that.
+  const swipe = (deltaY: number) =>
+    row.evaluate(
+      (el, d) =>
+        el.dispatchEvent(
+          new WheelEvent('wheel', {
+            deltaY: d,
+            wheelDeltaY: -3 * d,
+            clientX: 500,
+            clientY: 400,
+            bubbles: true,
+            cancelable: true,
+          } as WheelEventInit),
+        ),
+      deltaY,
+    );
+  const before = await view();
+  await swipe(-20);
+  expect((await view()).zoom).toBeGreaterThan(before.zoom);
+  await page.getByRole('status').getByRole('button', { name: 'Use touchpad gestures' }).click();
+  const now = await view();
+  await swipe(30);
+  await expect.poll(view).toEqual({ y: now.y - 30, zoom: now.zoom });
+  await page.mouse.move(x, y);
+  await page.keyboard.press('c'); // Also while commenting.
+  await page.mouse.wheel(0, 40);
+  await expect.poll(view).toEqual({ y: now.y - 70, zoom: now.zoom });
+  await page.keyboard.press('c');
+  await page.keyboard.down('Control');
+  await page.mouse.wheel(0, -100);
+  await page.keyboard.up('Control');
+  await expect.poll(async () => (await view()).zoom).toBeGreaterThan(now.zoom);
+
+  // It is remembered, and "?" has it.
+  await page.reload();
+  await page.locator('.app[data-fitted="true"]').waitFor();
+  await page.keyboard.press('?');
+  const mouse = page.getByRole('button', { name: 'Mouse', exact: true });
+  await expect(mouse).not.toHaveAttribute('aria-current', 'true');
+  await mouse.click();
+  await expect(page.getByText('Drag an empty place')).toBeVisible();
+});
+
+test('the diagram can be worked with from the keyboard alone', async ({ page }) => {
+  const zoom = () =>
+    page
+      .locator('.react-flow__viewport')
+      .evaluate((el) => new DOMMatrix(getComputedStyle(el).transform).a);
+  const before = read();
+  const chosen = page.locator('.trow.is-chosen');
+  const press = (key: string) => page.keyboard.press(key);
+  const start = await zoom();
+  await press('Control+=');
+  await expect.poll(zoom).toBeGreaterThan(start);
+  await press('Control+0');
+  await expect.poll(zoom).toBe(1);
+  await press('Shift+1');
+  await expect.poll(zoom).toBeCloseTo(start, 2);
+
+  // From the search into the rows, and to the box beside.
+  await press('Control+k');
+  await page.keyboard.type('number');
+  await press('Enter');
+  await expect(chosen).toHaveAttribute('data-column', 'number');
+  await press('ArrowDown');
+  await expect(chosen).toHaveAttribute('data-column', 'member_id');
+  await press('Enter');
+  await page.locator('.cell-input').fill('reader_id');
+  await press('Enter');
+  await expect.poll(read).toContain('reader_id          BIGINT UNSIGNED NOT NULL,');
+  await expect(chosen).toHaveAttribute('data-column', 'reader_id');
+  await press('Control+z');
+  await expect.poll(read).toBe(before);
+
+  // A column is deleted, and the row beside it is chosen, not the table.
+  await press('Control+k');
+  await page.keyboard.type('name');
+  await press('Enter');
+  await expect(chosen).toHaveAttribute('data-column', 'name');
+  const table = await page
+    .locator('.react-flow__node:has(.trow.is-chosen)')
+    .getAttribute('data-id');
+  await press('Delete');
+  await expect(node(page, table ?? '').locator('[data-column="name"]')).toHaveCount(0);
+  await expect(chosen).toHaveCount(1);
+  expect(read()).not.toBe(before);
+  await press('Control+z');
+  await expect.poll(read).toBe(before);
+
+  // Moved by the arrows: saved, and taken back as one step.
+  await press('Escape');
+  await expect(chosen).toHaveCount(0);
+  await press('Control+k');
+  await page.keyboard.type('members');
+  await press('Enter');
+  const box = node(page, 'members');
+  await expect(box.locator('.tnode')).toHaveClass(/is-selected/);
+  const at = () => box.evaluate((el) => new DOMMatrix((el as HTMLElement).style.transform).e);
+  const from = await at();
+  await press('Shift+ArrowRight');
+  await press('Shift+ArrowRight');
+  await expect.poll(at).toBe(from + 16);
+  await expect
+    .poll(() => (savedLayout().tables?.members as { x?: number } | undefined)?.x)
+    .toBe(from + 16);
+  await press('Control+z');
+  await expect.poll(at).toBe(from);
+  await press('ArrowRight');
+  await expect(box.locator('.tnode')).not.toHaveClass(/is-selected/);
+  await expect(page.locator('.tnode.is-selected')).toHaveCount(1);
+
+  // A new table, and a field keeps its own keys.
+  await press('Escape');
+  await press('t');
+  const name = page.locator('.react-flow__node-newTable input').first();
+  await expect(name).toBeFocused();
+  await page.keyboard.type('t-shirt?');
+  await expect(name).toHaveValue('t-shirt?');
+});
+
+test('Delete and the arrows act on a line or on framed tables, and not in the view mode', async ({
+  page,
+}) => {
+  const before = read();
+  const press = (key: string) => page.keyboard.press(key);
+  const line =
+    '  FOREIGN KEY (tenant_id, loan_id) REFERENCES loans (tenant_id, ID) ON DELETE CASCADE';
+  const [x, y] = await middle(page.locator('[data-testid^="rf__edge-loan_files"] path').first());
+  await page.mouse.click(x, y);
+  await press('Delete');
+  await expect.poll(read).not.toContain(line);
+  await press('Control+z');
+  await expect.poll(read).toBe(before);
+
+  // From a select box and a checkbox of the sidebar too, which type nothing.
+  const auto = page.locator('#dbdialog-panel').getByRole('checkbox', { name: 'AUTO_INCREMENT' });
+  await node(page, 'loans').locator('.trow[data-column="ID"]').click();
+  await auto.click();
+  await expect.poll(read).not.toBe(before);
+  await press('Control+z');
+  await expect.poll(read).toBe(before);
+
+  await press('Escape');
+  const frame = async (names: string[]) => {
+    const all = await Promise.all(names.map((name) => node(page, name).boundingBox()));
+    const edge = (f: (b: { x: number; y: number; width: number; height: number }) => number) =>
+      all.map((b) => (b ? f(b) : 0));
+    await page.keyboard.down('Shift');
+    await page.mouse.move(Math.min(...edge((b) => b.x)) - 8, Math.min(...edge((b) => b.y)) - 8);
+    await page.mouse.down();
+    await page.mouse.move(
+      Math.max(...edge((b) => b.x + b.width)) + 8,
+      Math.max(...edge((b) => b.y + b.height)) + 8,
+      { steps: 5 },
+    );
+    await page.mouse.up();
+    await page.keyboard.up('Shift');
+  };
+  await frame(['tenants', 'member_codes']);
+  await expect(page.locator('.canvas')).toHaveClass(/has-group/);
+  const at = () =>
+    node(page, 'member_codes').evaluate(
+      (el) => new DOMMatrix((el as HTMLElement).style.transform).f,
+    );
+  const from = await at();
+  await press('Shift+ArrowDown');
+  await expect.poll(at).toBe(from + 8);
+  await press('Control+z');
+  await expect.poll(at).toBe(from);
+
+  // While something else goes on, no box moves behind its back: that would not be saved.
+  await press('Escape');
+  await node(page, 'member_codes').locator('.thead').click();
+  await page.getByRole('button', { name: 'Index', exact: true }).click();
+  await node(page, 'member_codes').focus();
+  await press('ArrowDown');
+  await page.waitForTimeout(200);
+  expect(await at()).toBe(from);
+  await press('Escape');
+
+  await press('Escape');
+  await setMode(page, 'Edit', 'View');
+  await node(page, 'loans').locator('.trow[data-column="status"]').click();
+  await press('Delete');
+  await press('Enter');
+  await page.waitForTimeout(300);
+  await expect(page.locator('.cell-input')).toHaveCount(0);
+  expect(read()).toBe(before);
+  await press('ArrowUp');
+  await expect(page.locator('.trow.is-chosen')).toHaveAttribute('data-column', 'fee');
+  await setMode(page, 'View', 'Edit');
+});
+
+test('Ctrl+Z takes back edits, deletions and moves, and Shift does them again', async ({
+  page,
+}) => {
+  const before = read();
+  const row = node(page, 'loans').locator('.trow[data-column="fee"]');
+  const undo = () => page.keyboard.press('Control+z');
+  await row.locator('.cell-type').dblclick();
+  await page.locator('.cell-input').fill('DECIMAL(9,2)');
+  await page.keyboard.press('Enter');
+  await expect.poll(read).toContain('DECIMAL(9,2)');
+  await expect(page.locator('.cell-input')).toHaveCount(0);
+  // Deleted at once, with a way back beside the news.
+  await node(page, 'loan_files').hover();
+  await node(page, 'loan_files').locator('.thead-menu').click();
+  await page.getByRole('menuitem', { name: 'Delete this table' }).click();
+  await expect(node(page, 'loan_files')).toHaveCount(0);
+  await page.getByRole('status').getByRole('button', { name: 'Undo' }).click();
+  await expect(node(page, 'loan_files')).toBeVisible();
+  // The buttons of the bar go back and forth too.
+  const bar = page.getByRole('toolbar', { name: 'View' });
+  const back = bar.getByRole('button', { name: 'Undo' });
+  const forth = bar.getByRole('button', { name: 'Redo' });
+  await back.click();
+  await expect.poll(read).toBe(before);
+  await expect(back).toBeDisabled();
+  await forth.click();
+  await expect.poll(read).toContain('DECIMAL(9,2)');
+  await expect(back).toBeEnabled();
+  await undo();
+  await expect.poll(read).toBe(before);
+  await page.keyboard.press('Control+Shift+z');
+  await expect.poll(read).toContain('DECIMAL(9,2)');
+  await undo();
+  await expect.poll(read).toBe(before);
+
+  await page.getByRole('button', { name: 'Fit view' }).click(); // Editing had zoomed in.
+  await page.waitForTimeout(400);
+  const box = node(page, 'members');
+  const at = () => box.evaluate((el) => (el as HTMLElement).style.transform);
+  const from = await at();
+  const [x, y] = await middle(box.locator('.thead-name'));
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 3, y + 3);
+  await page.mouse.move(x + 60, y + 60, { steps: 4 });
+  await page.mouse.up();
+  expect(await at()).not.toBe(from);
+  await undo();
+  await expect.poll(at).toBe(from);
+  // Two steps, two quick keys.
+  for (const type of ['DECIMAL(8,2)', 'DECIMAL(7,2)']) {
+    await row.locator('.cell-type').dblclick();
+    await page.locator('.cell-input').fill(type);
+    await page.keyboard.press('Enter');
+    await expect.poll(read).toContain(type);
+    await expect(page.locator('.cell-input')).toHaveCount(0); // It would take the key for its text.
+  }
+  await undo();
+  await undo();
+  await expect.poll(read).toBe(before);
+  // In a field, it is the typing that is taken back.
+  await page.getByRole('button', { name: 'Chat', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Message to the agent' }).fill('x');
+  await undo();
+  expect(await at()).toBe(from);
+});
+
+test('the chat in the sidebar knows what is chosen, and shows the answer', async ({ page }) => {
+  await clearThreads(page);
+  await page.getByRole('button', { name: 'Chat', exact: true }).click();
+  const chosen = page.locator('.chat-chosen');
+  await expect(chosen).toHaveCount(0);
+  await node(page, 'loans').locator('.trow[data-column="status"] .cell-name').click();
+  await expect(chosen).toContainText('loans.status');
+  const input = page.getByRole('textbox', { name: 'Message to the agent' });
+  await input.fill('Is this wide enough?');
+  await input.press('Enter');
+  await expect(input).toHaveValue('');
+  const log = page.getByRole('log');
+  await expect(log).toContainText('Is this wide enough?');
+  await expect(page.locator('.pin')).toHaveCount(0);
+  const got = await (await api(page, '/api/threads/take', { session: 'e2e-chat' })).json();
+  expect(got[0].spots[0].label).toBe('column status of table loans');
+  await api(page, '/api/threads/reply', { id: got[0].thread.id, by: 'agent', text: 'Yes.' });
+  await expect(log).toContainText('Yes.');
+  await expect(page.getByRole('status')).toHaveCount(0); // It is there to read: no notice.
+
+  // Several tables, framed with Shift and a drag.
+  await page.getByRole('button', { name: 'Not about this' }).click();
+  const boxes = [
+    await node(page, 'tenants').boundingBox(),
+    await node(page, 'members').boundingBox(),
+  ];
+  const edge = (f: (b: { x: number; y: number; width: number; height: number }) => number) =>
+    boxes.map((b) => (b ? f(b) : 0));
+  await page.keyboard.down('Shift');
+  await page.mouse.move(Math.min(...edge((b) => b.x)) - 8, Math.min(...edge((b) => b.y)) - 8);
+  await page.mouse.down();
+  const right = Math.max(...edge((b) => b.x + b.width));
+  await page.mouse.move(right + 5, Math.max(...edge((b) => b.y + b.height)) + 5, { steps: 5 });
+  await page.mouse.up();
+  await page.keyboard.up('Shift');
+  await expect(chosen).toContainText('tenants');
+  await expect(chosen).toContainText('members');
+  await page.getByRole('button', { name: 'New chat' }).click();
+  await expect(log).not.toContainText('Yes.');
+  await clearThreads(page);
+});
+
+test('the page fits a narrow window: nothing runs past it, or under the bar', async ({ page }) => {
+  await clearThreads(page);
+  await api(page, '/api/threads', { spot: { things: [], place: null }, text: 'x' });
+  await expect(page.getByRole('button', { name: 'Discussion 1' })).toBeVisible();
+  const faults = () =>
+    page.evaluate(() => {
+      const box = (s: string) => document.querySelector(s)?.getBoundingClientRect() as DOMRect;
+      const bar = box('.canvas-toolbar');
+      const under = (r: DOMRect) =>
+        r.left < bar.right && r.right > bar.left && r.top < bar.bottom && r.bottom > bar.top;
+      return {
+        past: document.documentElement.scrollWidth - innerWidth,
+        bar: bar.left < box('.canvas').left || bar.right > box('.canvas').right,
+        map: under(box('.react-flow__minimap')),
+        credit: under(box('.react-flow__attribution')),
+      };
+    });
+  for (const width of [1600, 1280, 960, 640]) {
+    await page.setViewportSize({ width, height: 800 });
+    await expect.poll(faults).toEqual({ past: 0, bar: false, map: false, credit: false });
+  }
+  await clearThreads(page);
+});
+
+test('the whole diagram shows above the bar at the bottom', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 400 });
+  await page.getByRole('button', { name: 'Fit view' }).click();
+  const lowest = () =>
+    page
+      .locator('.react-flow__node')
+      .evaluateAll((els) => Math.max(...els.map((el) => el.getBoundingClientRect().bottom)));
+  const bar = await page.locator('.canvas-toolbar').boundingBox();
+  await expect.poll(lowest).toBeLessThan(bar?.y ?? 0);
+});
+
+test('a dialog covers the bar at the bottom', async ({ page }) => {
+  // Other tables reference it: this is still asked.
+  await node(page, 'tenants').hover();
+  await node(page, 'tenants').locator('.thead-menu').click();
+  await page.getByRole('menuitem', { name: 'Delete this table' }).click();
+  await expect(page.getByRole('alertdialog')).toBeVisible();
+  const barIsOnTop = await page.locator('.canvas-toolbar').evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    return el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+  });
+  expect(barIsOnTop).toBe(false);
+});
+
+test('the map shows only while a box is out of sight', async ({ page }) => {
+  const map = page.locator('.react-flow__minimap');
+  await expect(map).toBeHidden();
+  await page.locator('.zoom-level').click(); // back to 100%
+  await expect(map).toBeVisible();
+  await page.getByRole('button', { name: 'Fit view' }).click();
+  await expect(map).toBeHidden();
+});
+
+test('the card stays while the user types, whatever the agent does meanwhile', async ({ page }) => {
+  await clearThreads(page);
+  const spot = onColumn('loans', 'status');
+  await api(page, '/api/threads', { spot, text: 'First' });
+  const pin = node(page, 'loans').locator('.trow[data-column="status"] .pin');
+  await pin.click();
+  const card = page.getByRole('dialog', { name: 'Discussion' });
+  await card.getByRole('button', { name: 'New comment here' }).click();
+  const input = card.getByRole('textbox');
+  await expect(input).toBeFocused();
+  await page.keyboard.type('One ');
+  const left = async () => (await card.boundingBox())?.x;
+  const at = await left();
+  // The agent closes the only thread of the card, and edits the file.
+  const { id } = (await (await page.request.get('/api/state')).json()).threads[0];
+  await api(page, '/api/threads/resolve', { id, by: 'agent', text: 'Widened it.' });
+  await expect(card).toContainText('Widened it.');
+  await expect(card).toContainText('Resolved');
+  // Its pin is gone; the card is where it was.
+  await expect(pin).toHaveCount(0);
+  expect(await left()).toBe(at);
+  writeFileSync(file, read().replace('status             VARCHAR(6) ', 'status VARCHAR(20) '));
+  await expect(node(page, 'loans')).toContainText('VARCHAR(20)');
+  await page.keyboard.type('sentence');
+  await expect(input).toHaveValue('One sentence');
+  // The answer is on the card: no notice repeats it over the text.
+  await expect(page.getByRole('status')).toHaveCount(0);
+  await input.press('Control+Enter');
+  await expect(card).toHaveCount(0);
+  await expect(pin).toHaveCount(1);
+  await clearThreads(page);
+});
+
+test('a suggested table appears once it is applied, and keeps its place', async ({ page }) => {
+  await clearThreads(page);
+  const before = read();
+  await setMode(page, 'Edit', 'Suggest');
+  await page.getByRole('button', { name: 'Add table' }).click();
+  await page.locator('.tnode.is-new input').first().fill('notes');
+  await page.keyboard.press('Control+Enter');
+  await expect(page.locator('.tnode.is-new')).toHaveCount(0);
+  expect(read()).toBe(before);
+  // A new table has no box yet: its suggestion is in the list.
+  await page.getByRole('button', { name: 'Discussion 1' }).click();
+  await page.locator('.talk-row', { hasText: 'CREATE TABLE notes' }).click();
+  await page.getByRole('button', { name: 'Apply to the file' }).click();
+  await expect(node(page, 'notes')).toBeVisible();
+  await expect.poll(read).toContain('CREATE TABLE notes');
+  // The layout file holds whole pixels.
+  const place = () =>
+    node(page, 'notes').evaluate((el) => {
+      const { e, f } = new DOMMatrix((el as HTMLElement).style.transform);
+      return [Math.round(e), Math.round(f)];
+    });
+  const at = await place();
+  await expect
+    .poll(async () => (await (await page.request.get('/api/state')).json()).layout.tables.notes)
+    .toBeTruthy();
+  await page.reload();
+  await expect(page.locator('.app[data-fitted="true"]')).toBeVisible();
+  expect(await place()).toEqual(at);
+  await clearThreads(page);
+});
+
+test('in the suggest mode an edit waits as a suggestion until it is applied', async ({ page }) => {
+  await clearThreads(page);
+  const before = read();
+  await setMode(page, 'Edit', 'Suggest');
+  const row = node(page, 'loans').locator('.trow[data-column="status"]');
+  await row.locator('.cell-type').dblclick();
+  await row.locator('.cell-type .cell-input').fill('VARCHAR(20)');
+  await row.locator('.cell-type .cell-input').press('Enter');
+  await expect(page.getByRole('status')).toContainText('Suggested');
+  expect(read()).toBe(before);
+  await expect(row.locator('.cell-type')).toHaveText('VARCHAR(6)');
+  // A foreign key is a suggestion too.
+  await page.getByRole('button', { name: 'Fit view' }).click();
+  await page.waitForTimeout(500);
+  await linkFrom(page, 'member_codes', 'tenant_id');
+  await rowOf(page, 'tenants', 'ID').click();
+  await expect(page.getByRole('button', { name: 'Discussion 2' })).toBeVisible();
+  expect(read()).toBe(before);
+
+  await row.locator('.pin').click();
+  const card = page.getByRole('dialog', { name: 'Discussion' });
+  await expect(card.locator('.is-add')).toContainText('VARCHAR(20)');
+  await card.getByRole('button', { name: 'Apply to the file' }).click();
+  await expect
+    .poll(read)
+    .toBe(before.replace('status             VARCHAR(6) ', 'status             VARCHAR(20) '));
+  await clearThreads(page);
+});
+
+test('the view mode hides the comments and changes nothing', async ({ page }) => {
+  await clearThreads(page);
+  await api(page, '/api/threads', {
+    spot: onColumn('loans', 'status'),
+    text: 'x',
+  });
+  await expect(page.locator('.pin')).toHaveCount(1);
+  const before = read();
+  await setMode(page, 'Edit', 'View');
+  await expect(page.locator('.pin')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Add table' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Auto layout' })).toHaveCount(0);
+  // The lines still find their rows.
+  await expect(page.locator('.react-flow__edge').first()).toBeAttached();
+  const row = node(page, 'loans').locator('.trow[data-column="status"]');
+  await row.locator('.cell-name').dblclick();
+  await expect(page.locator('.cell-input')).toHaveCount(0);
+  await row.click({ button: 'right' });
+  await expect(page.getByRole('menuitem')).toHaveText(['Open details']);
+  await page.keyboard.press('Escape');
+  const panel = page.locator('#dbdialog-panel');
+  await expect(panel.getByRole('button', { name: 'Delete' })).toHaveCount(0);
+  await expect(panel.getByRole('textbox').first()).toHaveAttribute('readonly', '');
+  await expect(panel.locator('input[type=checkbox]:enabled, select:enabled')).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Mode: View' })).toBeVisible();
+  expect(read()).toBe(before);
+  await clearThreads(page);
+});
+
+test('a pin does not widen its box, so the lines keep their way', async ({ page }) => {
+  await clearThreads(page);
+  const width = () => node(page, 'loans').evaluate((el) => (el as HTMLElement).offsetWidth);
+  const before = await width();
+  for (const text of ['one', 'two'])
+    await api(page, '/api/threads', {
+      spot: onColumn('loans', 'status'),
+      text,
+    });
+  await expect(node(page, 'loans').locator('.pin')).toHaveText('2');
+  expect(await width()).toBe(before);
+  await clearThreads(page);
+});
+
+test('a pin stays large in a small diagram, with the menu of its row beside it', async ({
+  page,
+}) => {
+  await clearThreads(page);
+  await api(page, '/api/threads', {
+    spot: onColumn('loans', 'status'),
+    text: 'x',
+  });
+  const row = node(page, 'loans').locator('.trow[data-column="status"]');
+  await expect(row.locator('.pin')).toBeVisible();
+  await expect(async () => {
+    await page.getByRole('button', { name: 'Zoom out' }).click();
+    await expect(page.locator('.zoom-level')).toHaveText(/^[12]\d%$/, { timeout: 400 });
+  }).toPass();
+  await expect
+    .poll(async () => (await row.locator('.pin').boundingBox())?.width)
+    .toBeGreaterThan(14);
+  await row.hover();
+  await row.locator('.row-menu').click();
+  await expect(page.getByRole('menuitem', { name: 'Comment to the agent…' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await clearThreads(page);
+});
+
+test('the keyboard reaches the menu of each row of the chosen box', async ({ page }) => {
+  const box = node(page, 'loans');
+  await box.focus();
+  await page.keyboard.press('Enter');
+  await expect(box.locator('.tnode.is-selected')).toBeVisible();
+  await page.keyboard.press('Tab');
+  await expect(box.locator('.thead-menu')).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(box.locator('.row-menu').first()).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('menuitem', { name: 'Comment to the agent…' })).toBeVisible();
 });
