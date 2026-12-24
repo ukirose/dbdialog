@@ -61,9 +61,9 @@ Open the printed URL (`http://127.0.0.1:4321/`). The page speaks English by defa
 
 What you want to see at a glance lives on the boxes and is edited there; what you need only now and then is in the sidebar.
 
-- **Edit in place.** Double-click a table's name or description (its `COMMENT`), or a column's name, type or description. Enter writes it, Esc cancels, Tab goes to the next cell. The "…" of a row (or a right-click) switches NULL, the primary key, UNIQUE and `AUTO_INCREMENT`, and inserts or deletes columns. A selected box shows _Add column_ (Enter adds one after another) and _+ UNIQUE_ / _+ Index_ (click the columns in order, then Enter).
+- **Edit in place.** Double-click a table's name or description (its `COMMENT`), or a column's name, type or description. Enter writes it, Esc cancels, Tab goes to the next cell. A right-click on a row, or its "…", switches NULL, the primary key, UNIQUE and `AUTO_INCREMENT`, and inserts or deletes columns. A selected box shows _Add column_ (Enter adds one after another) and _+ UNIQUE_ / _+ Index_ (click the columns in order, then Enter).
 - **Add a table** from the top bar: a new box appears on the diagram. Type its name and as many columns as you like; _Create_ (⌘Enter) writes one `CREATE TABLE`.
-- **Draw a line** from the dot beside a column to the column it references: the foreign key is written at once. The side whose column makes up a whole key is the one referenced, whichever way you drew; a key of several columns is completed from columns of the same names (`purchases.seller_id` onto `sellers.id` gives `(tenant_id, seller_id) → sellers (tenant_id, id)`). The notice that follows has _Undo_; hold Alt while dropping to use one column only.
+- **Draw a line** from the dot beside a column to the column it references, or click the one and then the other: a label at the pointer says which foreign key it makes, and it is written at once. The side whose column makes up a whole key is the one referenced, whichever way you drew; a key of several columns is completed from columns of the same names (`purchases.seller_id` onto `sellers.id` gives `(tenant_id, seller_id) → sellers (tenant_id, id)`). The notice that follows has _Undo_; hold Alt while dropping to use one column only.
 - **Undo** with <kbd>⌘</kbd><kbd>Z</kbd> or <kbd>Ctrl</kbd><kbd>Z</kbd>, and redo with <kbd>Shift</kbd> too: edits, deletions, moved boxes. It takes back only what you did on this page. What an agent or your editor wrote to the file meanwhile stays, and when that touched the same lines, nothing is undone.
 - **Click a table, a row or a line** to see in the sidebar what the box does not show: `DEFAULT`, `AUTO_INCREMENT` and generated expressions, constraint names, `ON DELETE` / `ON UPDATE`, `CHECK` expressions, warnings, and the table's SQL in color. Choosing a row also lights up every line that carries that column's values, through every table (a tenant ID, for example), and the sidebar shows where the values come from: `tenants.id ← sellers.tenant_id ← purchases.tenant_id`. With nothing selected, the sidebar lists the warnings; each one takes you to its place. Drag the sidebar's left edge to widen it, or close it with its button.
 - **Boxes and lines keep to a grid**, so any two rows can be brought to one height and joined by a straight line.
@@ -76,10 +76,11 @@ What you want to see at a glance lives on the boxes and is edited there; what yo
 | | Mouse | Keys |
 | --- | --- | --- |
 | Zoom | Wheel, where the pointer is | <kbd>⌘</kbd> <kbd>+</kbd>, <kbd>⌘</kbd> <kbd>-</kbd>, <kbd>⌘</kbd> <kbd>0</kbd> for 100% |
-| Move around | Drag an empty place | Arrows, with nothing chosen |
+| Move around | Drag an empty place, or drag with the right button from anywhere | Arrows, with nothing chosen |
 | Show everything | | <kbd>⇧</kbd> <kbd>1</kbd> |
 | Choose | Click a table, a row or a line | Arrows, through the rows and from table to table |
 | Edit in place | Double-click | <kbd>Enter</kbd> |
+| Everything else | Right-click a table, a row, a line, framed tables or an empty place | |
 | Add a table, a column | | <kbd>T</kbd>, <kbd>⇧</kbd> <kbd>Enter</kbd> |
 | Delete what is chosen | | <kbd>Delete</kbd> |
 | Move a box | Drag it | <kbd>⇧</kbd> and an arrow |

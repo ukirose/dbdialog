@@ -1,8 +1,9 @@
-// What a line will write to the file once it is dropped, beside the pointer
-// that draws it.
+// While a foreign key is being made: what it will be, beside the pointer. A
+// line is dragged from a dot to a column (React Flow draws it), or the dot is
+// clicked and then the column.
 
-import { type Handle, useConnection, useStore } from '@xyflow/react';
-import { useEffect, useState } from 'react';
+import { getBezierPath, type Handle, Position, useConnection } from '@xyflow/react';
+import { useEffect, useRef, useState } from 'react';
 import type { ViewTable } from '../../core/view';
 import { fkText, inferForeignKey, type LineEnd } from '../fkInference';
 import { t } from '../i18n';
@@ -13,11 +14,29 @@ export const columnAt = (table: string, handle: string): LineEnd => ({
   column: handle.slice(2),
 });
 
-const end = (h: Handle | null) => (h?.id ? columnAt(h.nodeId, h.id) : null);
+const endOf = (h: Handle | null) => (h?.id ? columnAt(h.nodeId, h.id) : null);
 
-export function LinePreview({ tables }: { tables: ViewTable[] }) {
+const rowAt = (el: Element): LineEnd | null => {
+  const row = el.closest('.trow[data-column]');
+  const table = row?.closest('.react-flow__node')?.getAttribute('data-id');
+  const column = row?.getAttribute('data-column');
+  return table && column ? { table, column } : null;
+};
+
+interface Point {
+  x: number;
+  y: number;
+}
+
+export function LinePreview(props: {
+  tables: ViewTable[];
+  /** The column whose dot was clicked, or that the menu named. */
+  from: LineEnd | null;
+  /** The column clicked then; null: something else was. */
+  onEnd: (to: LineEnd | null, single: boolean) => void;
+}) {
+  const { tables, from } = props;
   const line = useConnection();
-  const width = useStore((s) => s.width);
   // Alt joins one column only, also when it is pressed on the way.
   const [alt, setAlt] = useState(false);
   useEffect(() => {
@@ -29,20 +48,101 @@ export function LinePreview({ tables }: { tables: ViewTable[] }) {
       window.removeEventListener('keyup', key);
     };
   }, []);
-  if (!line.inProgress) return null;
-  const from = end(line.fromHandle);
-  const to = end(line.toHandle);
-  const made = from && to && inferForeignKey(tables, from, to, alt);
-  const { x, y } = line.pointer;
+
+  // Where the pointer is when a column is chosen, before it moves again.
+  const pointer = useRef<Point>({ x: 0, y: 0 });
+  useEffect(() => {
+    const move = (e: PointerEvent) => {
+      pointer.current = { x: e.clientX, y: e.clientY };
+    };
+    window.addEventListener('pointermove', move, true);
+    return () => window.removeEventListener('pointermove', move, true);
+  }, []);
+
+  const area = useRef<HTMLDivElement>(null);
+  const [over, setOver] = useState<{ at: Point; to: LineEnd | null } | null>(null);
+  const latest = useRef(props.onEnd);
+  latest.current = props.onEnd;
+  useEffect(() => {
+    if (!from) return;
+    const see = (el: Element | null) => {
+      const r = area.current?.getBoundingClientRect();
+      const { x, y } = pointer.current;
+      if (r) setOver({ at: { x: x - r.left, y: y - r.top }, to: el && rowAt(el) });
+    };
+    see(document.elementFromPoint(pointer.current.x, pointer.current.y));
+    const move = (e: PointerEvent) => see(e.target as Element);
+    const click = (e: MouseEvent) => {
+      const el = e.target as Element;
+      if (el.closest('.react-flow')) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+      latest.current(rowAt(el), e.altKey);
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('click', click, true);
+    return () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('click', click, true);
+    };
+  }, [from]);
+
+  let label: { at: Point; from: LineEnd | null; to: LineEnd | null } | null = null;
+  let path = '';
+  if (line.inProgress)
+    label = { at: line.pointer, from: endOf(line.fromHandle), to: endOf(line.toHandle) };
+  else if (from && over) {
+    label = { at: over.at, from, to: over.to };
+    const dot = startOf(area.current, from, over.at);
+    if (dot)
+      [path] = getBezierPath({
+        sourceX: dot.x,
+        sourceY: dot.y,
+        sourcePosition: dot.side,
+        targetX: over.at.x,
+        targetY: over.at.y,
+        targetPosition: dot.side === Position.Left ? Position.Right : Position.Left,
+      });
+  }
+  const made = label?.from && label.to && inferForeignKey(tables, label.from, label.to, alt);
   return (
-    <div className={`line-preview${x > width / 2 ? ' is-left' : ''}`} style={{ left: x, top: y }}>
-      {made?.ok ? (
-        <>
-          {t('fk.one')} <span className="mono">{fkText(made.table, made.fk)}</span>
-        </>
-      ) : (
-        t(made && made.reason === 'exists' ? 'fk.exists' : 'fk.drawing')
+    <div ref={area} className="line-area">
+      {path && (
+        <svg aria-hidden="true">
+          <path d={path} className="react-flow__connection-path" />
+        </svg>
+      )}
+      {label && (
+        <div
+          className={`line-preview${label.at.x > (area.current?.clientWidth ?? 0) / 2 ? ' is-left' : ''}`}
+          style={{ left: label.at.x, top: label.at.y }}
+        >
+          {made?.ok ? (
+            <>
+              {t('fk.one')} <span className="mono">{fkText(made.table, made.fk)}</span>
+            </>
+          ) : (
+            t(made && made.reason === 'exists' ? 'fk.exists' : from ? 'fk.pick' : 'fk.drawing')
+          )}
+        </div>
       )}
     </div>
   );
+}
+
+/** The dot of a column on the side of the pointer. */
+function startOf(area: HTMLElement | null, from: LineEnd, to: Point) {
+  const box = area?.parentElement?.querySelector(
+    `.react-flow__node[data-id="${CSS.escape(from.table)}"]`,
+  );
+  const row = box?.querySelector(`.trow[data-column="${CSS.escape(from.column)}"]`);
+  if (!area || !row) return null;
+  const [a, r] = [area.getBoundingClientRect(), row.getBoundingClientRect()];
+  const left = Math.abs(r.left - a.left - to.x) < Math.abs(r.right - a.left - to.x);
+  return {
+    x: (left ? r.left : r.right) - a.left,
+    y: (r.top + r.bottom) / 2 - a.top,
+    side: left ? Position.Left : Position.Right,
+  };
 }

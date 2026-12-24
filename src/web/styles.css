@@ -830,10 +830,32 @@ body {
   background: var(--bgColor-accent-muted);
 }
 
+/* Where the menu of a right-click opens. */
+.menu-spot {
+  position: fixed;
+}
+
+/* The right button is held: the whole diagram moves, whatever is under it. */
+.canvas.is-moving .react-flow * {
+  cursor: grabbing;
+}
+
+.line-area {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  pointer-events: none;
+}
+
+.line-area svg {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+}
+
 /* Beside the pointer that draws a line: what the line will write. */
 .line-preview {
   position: absolute;
-  z-index: 6;
   padding: 6px 8px;
   color: var(--fgColor-onEmphasis);
   font-size: 12px;
