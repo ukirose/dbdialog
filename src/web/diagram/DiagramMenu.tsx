@@ -6,6 +6,7 @@ import { KeybindingHint } from '@primer/react/experimental';
 import type { ReactNode, RefObject } from 'react';
 import type { Op } from '../../core/ops';
 import type { ViewForeignKey, ViewTable } from '../../core/view';
+import type { CanStep, History } from '../history';
 import { t } from '../i18n';
 import type { Run } from '../panel/TablePanel';
 import type { EditField } from './context';
@@ -55,7 +56,8 @@ export function DiagramMenu(props: {
   lineDetails: (table: string, fk: ViewForeignKey) => void;
   commentOn: (target: MenuTarget) => void;
   addTable: (at: { x: number; y: number }) => void;
-  history: { undo: () => void; redo: () => void; can: { undo: boolean; redo: boolean } };
+  history: History;
+  can: CanStep;
   showAll: () => void;
   relayout: () => void;
 }) {
@@ -75,7 +77,8 @@ export function DiagramMenu(props: {
   );
 
   if (target.kind === 'place') {
-    const { undo, redo, can } = props.history;
+    const { undo, redo } = props.history;
+    const { can } = props;
     return menu(
       <>
         {!viewing && (
