@@ -165,6 +165,111 @@ test('while a line is drawn, it says which foreign key it will write', async ({ 
   expect(read()).toBe(before);
 });
 
+/** A point of the diagram with no box, no line and no bar on it. */
+const emptyPlace = (page: Page) =>
+  page.locator('.canvas').evaluate((canvas) => {
+    const r = canvas.getBoundingClientRect();
+    for (let y = r.top + 40; y < r.bottom - 120; y += 20)
+      for (let x = r.left + 40; x < r.right - 220; x += 20)
+        if (document.elementFromPoint(x, y)?.matches('.react-flow__pane')) return [x, y];
+    return [0, 0];
+  }) as Promise<[number, number]>;
+
+test('a right-click opens the menu of what is under the pointer', async ({ page }) => {
+  const before = read();
+  const item = (name: string) => page.getByRole('menuitem', { name });
+  const [x, y] = await emptyPlace(page);
+  await page.mouse.click(x, y, { button: 'right' });
+  await expect(item('Undo')).toHaveAttribute('aria-disabled', 'true');
+  await item('Add a table here').click();
+  const added = page.locator('.tnode.is-new');
+  await expect(added.getByRole('textbox', { name: 'Table name' })).toBeFocused();
+  await added.getByRole('button', { name: 'Cancel' }).click();
+  await page.keyboard.press('Shift+1'); // Adding had zoomed in.
+  await page.waitForTimeout(500);
+
+  const [lx, ly] = await middle(page.locator('[data-testid^="rf__edge-loan_files"] path').first());
+  await page.mouse.click(lx, ly, { button: 'right' });
+  await expect(item('Go to loans, the referenced table')).toBeVisible();
+  await item('Delete this foreign key').click();
+  await expect.poll(read).not.toContain('REFERENCES loans (tenant_id, ID)');
+  await page.mouse.click(...(await emptyPlace(page)), { button: 'right' });
+  await item('Undo').click();
+  await expect.poll(read).toBe(before);
+
+  // While a menu is open, a right-click elsewhere opens the one of that place.
+  await node(page, 'members').locator('.thead-name').click({ button: 'right' });
+  await expect(item('Make an index…')).toBeVisible();
+  await node(page, 'loans').locator('[data-column="fee"]').click({ button: 'right' });
+  await expect(page.getByRole('menu')).toHaveCount(1);
+  await item('Change the type').click();
+  const field = page.locator('.cell-input');
+  await expect(field).toHaveValue('DECIMAL(15,0)');
+  // A field keeps the browser's menu, to paste.
+  const own = (on: Locator) =>
+    on.evaluate(
+      (el) => !el.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })),
+    );
+  expect(await own(field)).toBe(false);
+  await page.keyboard.press('Escape');
+});
+
+test('the right button, held, moves the diagram from over a box too', async ({ page }) => {
+  const view = () =>
+    page.locator('.react-flow__viewport').evaluate((el) => {
+      const m = new DOMMatrix(getComputedStyle(el).transform);
+      return { x: Math.round(m.e), y: Math.round(m.f), zoom: m.a };
+    });
+  const from = await view();
+  const [x, y] = await middle(node(page, 'loans').locator('[data-column="fee"]'));
+  await page.mouse.move(x, y);
+  await page.mouse.down({ button: 'right' });
+  await page.mouse.move(x + 40, y + 10);
+  await page.mouse.move(x + 120, y - 60, { steps: 4 });
+  await page.mouse.up({ button: 'right' });
+  expect(await view()).toEqual({ x: from.x + 120, y: from.y - 60, zoom: from.zoom });
+  await page.waitForTimeout(200);
+  await expect(page.getByRole('menu')).toHaveCount(0);
+  await expect(page.locator('.tnode.is-selected')).toHaveCount(0);
+});
+
+test('a foreign key can be made by two clicks, and nothing by one', async ({ page }) => {
+  const before = read();
+  const says = page.locator('.line-preview');
+  const row = (table: string, column: string) =>
+    node(page, table).locator(`.trow[data-column="${column}"]`);
+  const dot = async () => {
+    await row('loan_files', 'loan_id').hover();
+    await row('loan_files', 'loan_id').locator('.thandle').first().click();
+  };
+  await dot();
+  await row('loan_files', 'ID').hover();
+  await page.mouse.move(...(await emptyPlace(page)), { steps: 3 });
+  await expect(says).toHaveText('Click the column it references');
+  await page.keyboard.press('Escape');
+  await expect(says).toHaveCount(0);
+  await dot();
+  await page.mouse.click(...(await emptyPlace(page)));
+  await expect(says).toHaveCount(0);
+  // Not the second click of what was given up.
+  await row('members', 'ID').click();
+  await expect(row('members', 'ID')).toHaveClass(/is-chosen/);
+  expect(read()).toBe(before);
+
+  await row('loan_files', 'loan_id').click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Make a foreign key…' }).click();
+  await row('members', 'ID').hover();
+  await expect(says).toHaveText(
+    'Foreign key loan_files (tenant_id, loan_id) → members (tenant_id, ID)',
+  );
+  await row('members', 'ID').click();
+  await expect
+    .poll(read)
+    .toContain('  FOREIGN KEY (tenant_id, loan_id) REFERENCES members (tenant_id, ID)');
+  await page.keyboard.press('Control+z');
+  await expect.poll(read).toBe(before);
+});
+
 test('the menu of a row switches NULL and NOT NULL', async ({ page }) => {
   const before = read();
   await node(page, 'loans').locator('.trow[data-column="fee"]').click({ button: 'right' });
@@ -1320,7 +1425,8 @@ test('the view mode hides the comments and changes nothing', async ({ page }) =>
   await row.locator('.cell-name').dblclick();
   await expect(page.locator('.cell-input')).toHaveCount(0);
   await row.click({ button: 'right' });
-  await expect(page.getByRole('menu')).toHaveCount(0);
+  await expect(page.getByRole('menuitem')).toHaveText(['Open details']);
+  await page.keyboard.press('Escape');
   const panel = page.locator('#dbdialog-panel');
   await expect(panel.getByRole('button', { name: 'Delete' })).toHaveCount(0);
   await expect(panel.getByRole('textbox').first()).toHaveAttribute('readonly', '');

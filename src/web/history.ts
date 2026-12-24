@@ -36,6 +36,10 @@ export function useHistory(takeBack: (step: Step) => Promise<Step | null | 'late
     return {
       /** For an edit and its remember(): a key pressed before the answer waits for it. */
       inTurn,
+      /** Whether there is something to take back, or to do again. */
+      get can() {
+        return { undo: past.length > 0, redo: future.length > 0 };
+      },
       remember(step: Step) {
         past = [...past.slice(1 - MOST_STEPS), step];
         future = [];

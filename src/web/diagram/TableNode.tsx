@@ -221,16 +221,11 @@ function Row(props: {
       text
     );
   return (
-    // biome-ignore lint/a11y/noStaticElementInteractions: a mouse shortcut; the "…" button of the row opens the same menu
     <div
       className={classes.join(' ')}
       data-column={c.name}
       {...about(columnThing(tbl.name, c.name))}
       style={hl ? { background: hl } : undefined}
-      onContextMenu={(e) => {
-        e.preventDefault();
-        act.openMenu(e.currentTarget, tbl.name, c.name);
-      }}
     >
       {/* While a line is being drawn, the whole row takes it. */}
       <Handle
@@ -246,6 +241,10 @@ function Row(props: {
         id={`l:${c.name}`}
         className="thandle"
         data-tip={t('fk.draw')}
+        onClick={(e) => {
+          e.stopPropagation();
+          act.link(tbl.name, c.name);
+        }}
       />
       {/* biome-ignore lint/a11y/noStaticElementInteractions: a mouse shortcut; the "…" menu and Tab reach the same edit */}
       <span
@@ -306,6 +305,10 @@ function Row(props: {
         id={`r:${c.name}`}
         className="thandle"
         data-tip={t('fk.draw')}
+        onClick={(e) => {
+          e.stopPropagation();
+          act.link(tbl.name, c.name);
+        }}
       />
     </div>
   );
