@@ -21,6 +21,7 @@ import {
   SegmentedControl,
   Select,
   useConfirm,
+  VisuallyHidden,
 } from '@primer/react';
 import {
   Background,
@@ -86,15 +87,26 @@ import {
   SelfLoopEdge,
 } from './diagram/edges';
 import { elkLayout, type Measured } from './diagram/elkLayout';
-import { autoLayout, GRID, nodeSize, placeNew, rowCenter, toGrid } from './diagram/geometry';
+import {
+  autoLayout,
+  boxBeside,
+  boxRows,
+  GRID,
+  nodeSize,
+  placeNew,
+  rowCenter,
+  toGrid,
+} from './diagram/geometry';
 import { columnAt, LinePreview } from './diagram/LinePreview';
 import { Markers } from './diagram/Markers';
 import { NewTableNode, type NewTableNodeType } from './diagram/NewTableNode';
 import { OverviewMap } from './diagram/OverviewMap';
 import { TableNode, type TableNodeType } from './diagram/TableNode';
+import { type Pointing, storedPointing, storePointing, useWheelZoom } from './diagram/wheel';
 import { fkText, inferForeignKey } from './fkInference';
 import { type Places, type Step, useHistory } from './history';
 import { applyDefault, chooseLang, getLang, type Lang, t } from './i18n';
+import { type Side, useKeys } from './keys';
 import { TypeOptions } from './panel/controls';
 import { Help, Overview } from './panel/Overview';
 import { TablePanel } from './panel/TablePanel';
@@ -126,6 +138,13 @@ interface Toast {
   tone: 'error' | 'info';
   action?: { label: string; run: () => void };
 }
+
+const TOWARDS: Record<Side, [number, number]> = {
+  left: [-1, 0],
+  right: [1, 0],
+  up: [0, -1],
+  down: [0, 1],
+};
 
 const SIDEBAR_KEY = 'dbdialog.sidebarWidth';
 const SIDEBAR_DEFAULT = 380;
@@ -242,6 +261,11 @@ function Diagram() {
   const [suggested, setSuggested] = useState(0);
   const [showComments, setShowComments] = useState(true);
   const [helpOpen, setHelpOpen] = useState(false);
+  const [pointing, setPointing] = useState<Pointing>(() => storedPointing() ?? 'mouse');
+  const changePointing = useCallback((next: Pointing) => {
+    setPointing(next);
+    storePointing(next);
+  }, []);
   const [sidebarWidth, setSidebarWidth] = useState(storedSidebarWidth);
   const [sidebarOpen, setSidebarOpen] = useState(storedSidebarOpen);
   const [tab, setTab] = useState<'details' | 'chat'>('details');
@@ -326,20 +350,6 @@ function Diagram() {
     setCommenting((v) => !v && modeRef.current !== 'view');
   }, []);
   const cardOpen = card !== null;
-  useEffect(() => {
-    const key = (e: KeyboardEvent) => {
-      if (e.metaKey || e.ctrlKey || e.altKey || cardOpen) return;
-      const el = e.target as HTMLElement;
-      const elsewhere =
-        /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) || el.closest('[role=menu], [role=dialog]');
-      if (elsewhere || !(e.key === 'Escape' ? commenting : e.key === 'c')) return;
-      e.preventDefault();
-      toggleCommenting();
-    };
-    // Before the card hears of it: the Escape that closes it does not end the mode too.
-    window.addEventListener('keydown', key, true);
-    return () => window.removeEventListener('keydown', key, true);
-  }, [commenting, cardOpen, toggleCommenting]);
 
   const threads = useMemo(() => state?.threads ?? [], [state]);
   /** The threads the open card shows. */
@@ -360,6 +370,8 @@ function Diagram() {
       }),
     );
   const place = async (places: Places, lines?: Record<string, LayoutRoute>) => {
+    clearTimeout(nudged.current.save);
+    nudged.current.names = '';
     setNodes((prev) =>
       prev.map((n) => {
         const to = places[n.id];
@@ -407,21 +419,6 @@ function Diagram() {
     },
     [history],
   );
-  useEffect(() => {
-    const key = (e: KeyboardEvent) => {
-      if (!(e.metaKey || e.ctrlKey) || e.altKey || modeRef.current === 'view') return;
-      const k = e.key.toLowerCase();
-      const again = (k === 'z' && e.shiftKey) || (k === 'y' && e.ctrlKey);
-      // A field takes back its own typing.
-      if (!(k === 'z' || again) || /^(INPUT|TEXTAREA)$/.test((e.target as HTMLElement).tagName))
-        return;
-      e.preventDefault();
-      if (again) history.redo();
-      else history.undo();
-    };
-    window.addEventListener('keydown', key);
-    return () => window.removeEventListener('keydown', key);
-  }, [history]);
 
   const threadActions = useMemo<ThreadActions>(() => {
     const took = (r: OpResult) => {
@@ -786,6 +783,28 @@ function Diagram() {
     return () => clearTimeout(id);
   }, [toast]);
 
+  /** What a screen reader says of a box and a line. */
+  const ariaLabels = useMemo(
+    () =>
+      lang && {
+        'node.a11yDescription.default': t('controls.box'),
+        'node.a11yDescription.keyboardDisabled': t('controls.box'),
+        'edge.a11yDescription.default': t('controls.line'),
+      },
+    [lang],
+  );
+
+  // Scrolling as a touchpad does it, for the first time: the other way is one press away.
+  useWheelZoom(pointing, () => {
+    if (storedPointing()) return;
+    storePointing(pointing);
+    setToast({
+      text: t('pointing.zooms'),
+      tone: 'info',
+      action: { label: t('pointing.use'), run: () => changePointing('touchpad') },
+    });
+  });
+
   // Where each box is and how big the browser drew it: lines leave from the facing side.
   const boxes = useMemo(() => {
     const out: Record<string, Box> = {};
@@ -922,7 +941,10 @@ function Diagram() {
                 set: { name: v },
                 expect: { name: c.name },
               },
-            ]);
+            ]).then(
+              // Still the chosen one, under its new name.
+              (ok) => ok && renamed && setChosen((was) => (was === c.name ? renamed : was)),
+            );
           } else if (c && field === 'type' && v && v !== c.type) {
             send([
               {
@@ -1160,6 +1182,153 @@ function Diagram() {
     saveLayout(Object.fromEntries(boxes.map((n) => [n.id, n.position])));
   };
 
+  const selectedTable = tables.find((x) => x.name === selected) ?? null;
+
+  const nudged = useRef({ names: '', at: 0, save: 0 });
+  /** Moves boxes by steps of the grid. Steps close together are taken back at once. */
+  const nudge = (names: string[], dx: number, dy: number) => {
+    const last = nudged.current;
+    const key = names.join('\0');
+    if (last.names !== key || Date.now() - last.at > 1000)
+      done({ kind: 'layout', places: placesOf(names) });
+    const move = (p: Position) => ({ x: p.x + dx * GRID, y: p.y + dy * GRID });
+    setNodes((prev) =>
+      prev.map((n) => (names.includes(n.id) ? { ...n, position: move(n.position) } : n)),
+    );
+    clearTimeout(last.save);
+    const save = window.setTimeout(() => saveLayout(placesOf(names)), 300);
+    nudged.current = { names: key, at: Date.now(), save };
+  };
+
+  /** Moves the diagram until a chosen row or box is on the screen. */
+  const reveal = (name: string) =>
+    requestAnimationFrame(() => {
+      const area = canvas.current;
+      const box = area?.querySelector(`.react-flow__node[data-id="${CSS.escape(name)}"]`);
+      if (!area || !box) return;
+      const a = area.getBoundingClientRect();
+      const r = (box.querySelector('.trow.is-chosen') ?? box).getBoundingClientRect();
+      const by = (from: number, to: number, min: number, max: number) =>
+        from < min || to - from > max - min ? min - from : Math.min(0, max - to);
+      const dx = by(r.left, r.right, a.left + 24, a.right - 24);
+      const dy = by(r.top, r.bottom, a.top + 24, a.bottom - 80);
+      const { x, y, zoom } = flow.getViewport();
+      if (dx || dy) flow.setViewport({ x: x + dx, y: y + dy, zoom }, { duration: 150 });
+    });
+
+  /** The arrow keys: through the rows of a box, and from box to box. */
+  const step = (side: Side): boolean => {
+    if (!selectedTable) {
+      if (group.length) return false;
+      const { x, y, zoom } = flow.getViewport();
+      const [dx, dy] = TOWARDS[side];
+      flow.setViewport({ x: x - dx * 80, y: y - dy * 80, zoom });
+      return true;
+    }
+    const { key, rest } = boxRows(selectedTable);
+    const rows = [...key, ...rest].map((c) => c.name);
+    const at = rows.indexOf(chosen ?? '');
+    const row = side === 'down' ? rows[at + 1] : side === 'up' && at > 0 ? rows[at - 1] : null;
+    const here = selectedTable.name;
+    const name = row || (side === 'up' && at === 0) ? here : boxBeside(boxes, here, side);
+    if (!name) return true;
+    select(name, row ?? null);
+    reveal(name);
+    return true;
+  };
+
+  const deleteChosen = () => {
+    if (focusFk) {
+      const fk = tables
+        .find((x) => x.name === focusFk.table)
+        ?.foreignKeys.find((f) => f.id === focusFk.fkId);
+      if (!fk) return;
+      select(focusFk.table);
+      run([{ op: 'fk.delete', table: focusFk.table, target: { id: fk.id, text: fk.text } }]);
+    } else if (selectedTable && chosen) {
+      const { key, rest } = boxRows(selectedTable);
+      const rows = [...key, ...rest].map((c) => c.name);
+      const at = rows.indexOf(chosen);
+      const op: Op = { op: 'column.delete', table: selectedTable.name, column: chosen };
+      run([op], [{ ...op, cascade: true }]).then((ok) => {
+        // The next row, never the table itself: the key may be pressed again.
+        if (ok && mode === 'edit') setChosen(rows[at + 1] ?? rows[at - 1] ?? null);
+      });
+    } else {
+      const ops = (selected ? [selected] : group).map(
+        (table): Op => ({ op: 'table.delete', table }),
+      );
+      if (ops.length)
+        run(
+          ops,
+          ops.map((op) => ({ ...op, cascade: true }) as Op),
+        );
+    }
+  };
+
+  useKeys((action, focused) => {
+    const busy = helpOpen || menu !== null || cardOpen || picking !== null;
+    switch (action) {
+      case 'undo':
+      case 'redo':
+        if (viewing) return false;
+        history[action]();
+        return true;
+      case 'zoomIn':
+      case 'zoomOut':
+        flow[action]({ duration: 150 });
+        return true;
+      case 'zoomReset':
+        flow.zoomTo(1, { duration: 150 });
+        return true;
+      case 'fit':
+        showAll();
+        return true;
+      case 'help':
+        setHelpOpen((v) => !v);
+        return true;
+      case 'comment':
+        if (viewing || cardOpen) return false;
+        toggleCommenting();
+        return true;
+    }
+    if (busy) return false;
+    if (action === 'leave') {
+      if (commenting) toggleCommenting();
+      else if (selected || group.length) select(null);
+      else return false;
+      return true;
+    }
+    if (commenting) return false;
+    if (action in TOWARDS) return step(action as Side);
+    // A box or a line that has the focus is chosen first.
+    const id = focused.closest('.react-flow__node, .react-flow__edge')?.getAttribute('data-id');
+    const line = edges.find((x) => x.id === id)?.data;
+    if (action === 'edit' && line && focusFk?.fkId !== line.fk.id) {
+      onEdgeClick(null as never, { data: line } as never);
+      return true;
+    }
+    if (action === 'edit' && id && id !== selected && tables.some((x) => x.name === id)) {
+      select(id);
+      return true;
+    }
+    if (viewing) return false;
+    if (action === 'addTable') {
+      addTable();
+      return true;
+    }
+    const names = selected ? [selected] : group;
+    if (names.length === 0) return false;
+    if (action === 'delete') deleteChosen();
+    else if (action.startsWith('move-')) {
+      const [dx, dy] = TOWARDS[action.slice(5) as Side];
+      nudge(names, dx, dy);
+    } else if (!selected || focusFk) return false;
+    else if (action === 'addColumn') actions.openColumnDraft(selected, chosen);
+    else actions.edit(selected, chosen ? 'name' : 'table-name', chosen);
+    return true;
+  });
+
   const goTo = (...names: string[]) =>
     flow.fitView({
       nodes: names.map((id) => ({ id })),
@@ -1222,6 +1391,7 @@ function Diagram() {
   const onPick = (hit: Hit) => {
     select(hit.table, hit.column);
     goTo(hit.table);
+    canvas.current?.focus(); // The keys go on from there.
   };
 
   const onJump = (d: ViewDiagnostic) => {
@@ -1265,7 +1435,6 @@ function Diagram() {
       </div>
     );
   }
-  const selectedTable = tables.find((x) => x.name === selected) ?? null;
   const problemCount = state.schema.diagnostics.filter((d) => d.severity !== 'info').length;
   const errorCount = state.schema.diagnostics.filter((d) => d.severity === 'error').length;
   const openCount = threads.filter((x) => !x.closed && !x.chat).length;
@@ -1342,7 +1511,7 @@ function Diagram() {
                 />
               )}
             >
-              <Help notation={notation} />
+              <Help notation={notation} pointing={pointing} onPointing={changePointing} />
             </AnchoredOverlay>
             {!viewing && (
               <Button size="small" leadingVisual={PlusIcon} onClick={addTable}>
@@ -1393,9 +1562,13 @@ function Diagram() {
         <main ref={main} className={`main${commenting ? ' is-commenting' : ''}`}>
           <div
             ref={canvas}
+            tabIndex={-1}
             className={`canvas${connecting ? ' is-connecting' : ''}${viewing || commenting ? ' is-view' : ''}${group.length > 1 && !selected ? ' has-group' : ''}`}
           >
             <Markers />
+            <VisuallyHidden aria-live="polite">
+              {[selected, chosen].filter(Boolean).join(' ')}
+            </VisuallyHidden>
             <ReactFlow
               nodes={nodes}
               edges={edges}
@@ -1440,13 +1613,14 @@ function Diagram() {
               connectionMode={ConnectionMode.Loose}
               connectionRadius={24}
               zoomOnDoubleClick={false}
-              // As in whiteboards: two fingers move the diagram, a pinch or ⌘ (Ctrl) + scroll zooms.
+              // What scrolling does without a pinch is worked out in useWheelZoom.
               panOnScroll
               panOnScrollSpeed={1}
               snapToGrid
               selectionMode={SelectionMode.Partial}
               snapGrid={[GRID, GRID]}
               deleteKeyCode={null}
+              ariaLabelConfig={ariaLabels}
               minZoom={0.1}
               maxZoom={2}
             >

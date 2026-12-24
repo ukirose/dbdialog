@@ -29,6 +29,31 @@ export const en = {
   'mark.uq': 'Unique: no two rows can have the same value',
   'mark.null': 'NULL allowed',
   'mark.gen': (p) => `Generated column (${p.storage}): ${p.expr}`,
+  'pointing.mouse': 'Mouse',
+  'pointing.touchpad': 'Touchpad',
+  'pointing.zooms': 'Scrolling zooms.',
+  'pointing.use': 'Use touchpad gestures',
+  'controls.title': 'Controls',
+  'controls.move': 'Move around',
+  'controls.moveMouse': 'Drag an empty place',
+  'controls.moveTouch': 'Scroll with two fingers',
+  'controls.zoom': 'Zoom',
+  'controls.zoomMouse': 'Wheel',
+  'controls.zoomTouch': 'Pinch',
+  'controls.choose': 'Select',
+  'controls.click': 'Click',
+  'controls.edit': 'Edit',
+  'controls.doubleClick': 'Double-click',
+  'controls.fk': 'Make a foreign key',
+  'controls.fkHow': 'Draw a line from the dot beside a column (Alt: that column only)',
+  'controls.frame': 'Select several',
+  'controls.drag': 'and drag',
+  'controls.menu': 'Menu',
+  'controls.menuHow': '"…", or right-click a row',
+  'controls.search': 'Search',
+  'controls.box':
+    'Press Enter to choose it, and again to rename it. The arrow keys go through the rows and on to other tables.',
+  'controls.line': 'Press Enter to choose it and Delete to delete the foreign key.',
   'legend.title': 'Reading the diagram',
   'legend.keyLine':
     'Above the line: the primary key columns, in key order. Below: the other columns, UNIQUE ones included',
@@ -61,7 +86,6 @@ export const en = {
   'box.noKey': 'No primary key',
   'box.noKeyTip': 'No PRIMARY KEY is declared',
   'mark.ak': 'Alternate key (a UNIQUE key). The columns with the same number form one key',
-  'overview.howto': 'Editing',
   'empty.title': 'No tables yet',
   'fk.removePair': 'Remove this pair',
   'common.close': 'Close',
@@ -117,14 +141,6 @@ export const en = {
   'legend.index': 'Index. Keys of several columns are listed under the columns',
   'legend.check': 'Used in a CHECK constraint (point at it to read the expression)',
   'legend.arrow': 'Arrow halfway along a line: from the referencing table to the referenced one',
-  'help.edit':
-    "Double-click a table's name or description, or a column's name, type or description, to edit it in place. Enter writes it, Esc cancels, Tab goes to the next cell.",
-  'help.menu':
-    'The "…" of a row (or a right-click) sets NULL, the primary key, UNIQUE and AUTO_INCREMENT, and inserts or deletes columns. A selected box shows "Add column" and "+ UNIQUE / + Index".',
-  'help.line':
-    'Draw a line from the dot beside a column to the column it references: the foreign key is written at once. A key of several columns is completed from columns of the same names (hold Alt to use one column only).',
-  'help.details':
-    'Click a table, a row or a line to see on the right what the box does not show: DEFAULT, constraint names, ON DELETE, CHECK expressions and the SQL.',
   // Comments, suggested edits and the modes
   'mode.label': 'Mode',
   'mode.edit': 'Edit',
@@ -175,9 +191,6 @@ export const en = {
   'talk.closedCount': (p) => `${p.n} closed`,
   'talk.clear': 'Clear the closed ones',
   'talk.said': (p) => `Agent, on ${p.spot}: ${p.text}`,
-  'help.talk':
-    'To comment to the agent, press Comment (or C), then click anything or drag an area around it; in the SQL, select the words (⌘Enter sends). An agent gets comments through “dbdialog hook” (see the README). The mode at the top right makes your edits suggestions, or turns editing off.',
-  'help.file': 'Edit schema.sql directly and the diagram follows at once.',
   'details.column': (p) => `Column ${p.column}`,
   'details.columns': 'Column details',
   'details.columnsNone':
@@ -202,7 +215,6 @@ export const en = {
   'undo.deleted': 'Deleted',
   'undo.relaid': 'Laid out',
   'undo.blocked': 'Cannot undo: the same place has changed since.',
-  'help.undo': '⌘Z (Ctrl+Z on Windows) takes back what you did. What the agent edited stays.',
   'overview.title': 'Warnings',
   'overview.noProblems': 'No warnings.',
   'overview.other': 'Not drawn on the diagram',

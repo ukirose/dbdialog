@@ -65,11 +65,27 @@ What you want to see at a glance lives on the boxes and is edited there; what yo
 - **Add a table** from the top bar: a new box appears on the diagram. Type its name and as many columns as you like; _Create_ (⌘Enter) writes one `CREATE TABLE`.
 - **Draw a line** from the dot beside a column to the column it references: the foreign key is written at once. The side whose column makes up a whole key is the one referenced, whichever way you drew; a key of several columns is completed from columns of the same names (`purchases.seller_id` onto `sellers.id` gives `(tenant_id, seller_id) → sellers (tenant_id, id)`). The notice that follows has _Undo_; hold Alt while dropping to use one column only.
 - **Undo** with <kbd>⌘</kbd><kbd>Z</kbd> or <kbd>Ctrl</kbd><kbd>Z</kbd>, and redo with <kbd>Shift</kbd> too: edits, deletions, moved boxes. It takes back only what you did on this page. What an agent or your editor wrote to the file meanwhile stays, and when that touched the same lines, nothing is undone.
-- **Move around** with two fingers on a trackpad or the mouse wheel, or by dragging an empty place; zoom with a pinch, or <kbd>⌘</kbd> / <kbd>Ctrl</kbd> and scroll. Boxes and lines keep to a grid, so any two rows can be brought to one height and joined by a straight line.
 - **Click a table, a row or a line** to see in the sidebar what the box does not show: `DEFAULT`, `AUTO_INCREMENT` and generated expressions, constraint names, `ON DELETE` / `ON UPDATE`, `CHECK` expressions, warnings, and the table's SQL in color. Choosing a row also lights up every line that carries that column's values, through every table (a tenant ID, for example), and the sidebar shows where the values come from: `tenants.id ← sellers.tenant_id ← purchases.tenant_id`. With nothing selected, the sidebar lists the warnings; each one takes you to its place. Drag the sidebar's left edge to widen it, or close it with its button.
+- **Boxes and lines keep to a grid**, so any two rows can be brought to one height and joined by a straight line.
 - **Auto layout** (the bar at the bottom) puts referenced tables to the left, orders the boxes so fewer lines cross, and routes every line at right angles around the boxes, never behind them. A foreign key that closes a cycle (two tables referencing each other) runs between its two boxes instead of around the diagram. It uses ELK (the Eclipse Layout Kernel), loaded only when a layout is computed. A schema opened without a saved layout gets it once.
 - **Move boxes, and widen them** with the grip at their bottom-right corner. Positions, widths, the routed lines and the notation are saved in `schema.sql.layout.json` next to the schema, so this never touches `schema.sql`. A line keeps its route while both of its boxes stay where the layout put them; move a box by hand and its lines go back to plain right angles until the next auto layout.
 - **Edit the file** (or have an agent do it). The diagram follows as soon as the file is saved. A table renamed in the file keeps its box position.
+
+### Mouse and keyboard
+
+| | Mouse | Keys |
+| --- | --- | --- |
+| Zoom | Wheel, where the pointer is | <kbd>⌘</kbd> <kbd>+</kbd>, <kbd>⌘</kbd> <kbd>-</kbd>, <kbd>⌘</kbd> <kbd>0</kbd> for 100% |
+| Move around | Drag an empty place | Arrows, with nothing chosen |
+| Show everything | | <kbd>⇧</kbd> <kbd>1</kbd> |
+| Choose | Click a table, a row or a line | Arrows, through the rows and from table to table |
+| Edit in place | Double-click | <kbd>Enter</kbd> |
+| Add a table, a column | | <kbd>T</kbd>, <kbd>⇧</kbd> <kbd>Enter</kbd> |
+| Delete what is chosen | | <kbd>Delete</kbd> |
+| Move a box | Drag it | <kbd>⇧</kbd> and an arrow |
+| Choose several tables | <kbd>⇧</kbd> and drag | |
+
+On Windows and Linux, <kbd>Ctrl</kbd> stands for <kbd>⌘</kbd>. For a touchpad, choose _Touchpad_ in the "?" of the top bar: two fingers then move the diagram, and a pinch zooms.
 
 **Reading the diagram.** A box shows its primary key columns first, in key order, above a line, and the other columns under it (UNIQUE ones too), as IE and IDEF1X draw an entity; a table without a primary key says so above the line. The cells line up in columns: name, marks, description, type, NULL. _Notation_ in the bottom bar draws the relationships in IE or IDEF1X:
 
