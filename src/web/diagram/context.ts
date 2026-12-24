@@ -36,8 +36,11 @@ export interface DiagramActions {
   ): void;
   /** The "…" menu of a row (column) or of the box itself (column null). */
   openMenu(anchor: HTMLElement, table: string, column: string | null): void;
-  /** Starts a foreign key from a column: the next click names the column it references. */
-  link(table: string, column: string): void;
+  /**
+   * Starts a foreign key from a column, or with a new column of the table (null):
+   * the next click names the other end.
+   */
+  link(table: string, column: string | null): void;
   /** Opens, beside `anchor`, a new comment on a thing; or the ones there, unless `compose`. */
   talk(anchor: HTMLElement, thing: Thing, compose: boolean): void;
   /** Opens what a pin stands for. */

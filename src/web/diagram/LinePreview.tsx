@@ -8,7 +8,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { ViewSchema } from '../../core/view';
 import { fkText, type LineEnd } from '../fkInference';
 import { t } from '../i18n';
-import { joinOf, whyShort } from '../possible';
+import { type JoinEnd, joinOf, whyShort } from '../possible';
 
 /** The column a handle of a box stands for: its id is a side and the name. */
 export const columnAt = (table: string, handle: string): LineEnd => ({
@@ -18,12 +18,14 @@ export const columnAt = (table: string, handle: string): LineEnd => ({
 
 const endOf = (h: Handle | null) => (h?.id ? columnAt(h.nodeId, h.id) : null);
 
-const rowAt = (el: Element): LineEnd | null => {
-  const row = el.closest('.trow[data-column]');
-  const table = row?.closest('.react-flow__node')?.getAttribute('data-id');
-  const column = row?.getAttribute('data-column');
-  return table && column ? { table, column } : null;
-};
+/** What is under a point of the page: a column of a table, or the table around its columns. */
+export function endAt(el: Element | null, from: JoinEnd | null): JoinEnd | null {
+  const table = el?.closest('.react-flow__node-table')?.getAttribute('data-id');
+  if (!table) return null;
+  // The button that began it is on the table itself, which only its header stands for.
+  if (from?.column === null && from.table === table && !el?.closest('.thead')) return null;
+  return { table, column: el?.closest('.trow')?.getAttribute('data-column') ?? null };
+}
 
 interface Point {
   x: number;
@@ -34,10 +36,10 @@ export function LinePreview(props: {
   schema: ViewSchema;
   /** No column can be joined to the one the line comes from. */
   nowhere: boolean;
-  /** The column whose dot was clicked, or that the menu named. */
-  from: LineEnd | null;
-  /** The column clicked then; null: something else was. */
-  onEnd: (to: LineEnd | null, single: boolean) => void;
+  /** What a menu named, or the column whose dot was clicked. */
+  from: JoinEnd | null;
+  /** What was clicked then; null: nothing that can be joined. */
+  onEnd: (to: JoinEnd | null, single: boolean) => void;
 }) {
   const { schema, from } = props;
   const line = useConnection();
@@ -64,7 +66,7 @@ export function LinePreview(props: {
   }, []);
 
   const area = useRef<HTMLDivElement>(null);
-  const [over, setOver] = useState<{ at: Point; to: LineEnd | null } | null>(null);
+  const [over, setOver] = useState<{ at: Point; to: JoinEnd | null } | null>(null);
   const latest = useRef(props.onEnd);
   latest.current = props.onEnd;
   useEffect(() => {
@@ -72,7 +74,7 @@ export function LinePreview(props: {
     const see = (el: Element | null) => {
       const r = area.current?.getBoundingClientRect();
       const { x, y } = pointer.current;
-      if (r) setOver({ at: { x: x - r.left, y: y - r.top }, to: el && rowAt(el) });
+      if (r) setOver({ at: { x: x - r.left, y: y - r.top }, to: endAt(el, from) });
     };
     see(document.elementFromPoint(pointer.current.x, pointer.current.y));
     const move = (e: PointerEvent) => see(e.target as Element);
@@ -82,7 +84,7 @@ export function LinePreview(props: {
         e.preventDefault();
         e.stopPropagation();
       }
-      latest.current(rowAt(el), e.altKey);
+      latest.current(endAt(el, from), e.altKey);
     };
     window.addEventListener('pointermove', move);
     window.addEventListener('click', click, true);
@@ -92,11 +94,18 @@ export function LinePreview(props: {
     };
   }, [from]);
 
-  let label: { at: Point; from: LineEnd | null; to: LineEnd | null } | null = null;
+  let label: { at: Point; from: JoinEnd | null; to: JoinEnd | null } | null = null;
   let path = '';
-  if (line.inProgress)
-    label = { at: line.pointer, from: endOf(line.fromHandle), to: endOf(line.toHandle) };
-  else if (from && over) {
+  if (line.inProgress) {
+    const at = line.pointer;
+    const r = area.current?.getBoundingClientRect();
+    const under = r && document.elementFromPoint(at.x + r.left, at.y + r.top);
+    label = {
+      at,
+      from: endOf(line.fromHandle),
+      to: endOf(line.toHandle) ?? endAt(under ?? null, null),
+    };
+  } else if (from && over) {
     label = { at: over.at, from, to: over.to };
     const dot = startOf(area.current, from, over.at);
     if (dot)
@@ -124,7 +133,15 @@ export function LinePreview(props: {
         >
           {made?.ok ? (
             <>
-              {t('fk.one')} <span className="mono">{fkText(made.table, made.fk)}</span>
+              {t('fk.one')}
+              <span className="mono">{fkText(made.table, made.fk)}</span>
+              {made.columns.length > 0 && (
+                <span className="line-new">
+                  {t('fk.newColumn', {
+                    columns: made.columns.map((c) => `${c.name} ${c.type}`).join(', '),
+                  })}
+                </span>
+              )}
             </>
           ) : made && (made.problem || made.exists) ? (
             <>
@@ -137,7 +154,7 @@ export function LinePreview(props: {
               {t('fk.nowhere')}
             </>
           ) : (
-            t(from ? 'fk.pick' : 'fk.drawing')
+            t(!from ? 'fk.drawing' : from.column === null ? 'fk.pickTable' : 'fk.pick')
           )}
         </div>
       )}
@@ -145,12 +162,14 @@ export function LinePreview(props: {
   );
 }
 
-/** The dot of a column on the side of the pointer. */
-function startOf(area: HTMLElement | null, from: LineEnd, to: Point) {
+/** The dot of a column on the side of the pointer; for a table, the end of its header. */
+function startOf(area: HTMLElement | null, from: JoinEnd, to: Point) {
   const box = area?.parentElement?.querySelector(
     `.react-flow__node[data-id="${CSS.escape(from.table)}"]`,
   );
-  const row = box?.querySelector(`.trow[data-column="${CSS.escape(from.column)}"]`);
+  const row = box?.querySelector(
+    from.column === null ? '.thead' : `.trow[data-column="${CSS.escape(from.column)}"]`,
+  );
   if (!area || !row) return null;
   const [a, r] = [area.getBoundingClientRect(), row.getBoundingClientRect()];
   const left = Math.abs(r.left - a.left - to.x) < Math.abs(r.right - a.left - to.x);

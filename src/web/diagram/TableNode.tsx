@@ -382,6 +382,15 @@ function KeysSection(props: {
             <button
               type="button"
               className="text-button nodrag"
+              data-tip={t('fk.addTip')}
+              onClick={() => act.link(tbl.name, null)}
+            >
+              <PlusIcon size={12} />
+              {t('fk.one')}
+            </button>
+            <button
+              type="button"
+              className="text-button nodrag"
               onClick={() => act.startPick(tbl.name, 'unique')}
             >
               <PlusIcon size={12} />
