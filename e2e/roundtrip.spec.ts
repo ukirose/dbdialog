@@ -266,7 +266,7 @@ test('a foreign key can bring its column: from the table, or by a key drawn to a
   await expect(says).toHaveText('Foreign key: click the table it references (Esc to stop)');
   await node(page, 'members').locator('.thead-name').hover();
   await expect(says).toHaveText(
-    'Foreign keymember_codes (tenant_id, member_id) → members (tenant_id, ID)New column: member_id BIGINT UNSIGNED',
+    'Foreign key member_codes (tenant_id, member_id) → members (tenant_id, ID) New column: member_id BIGINT UNSIGNED',
   );
   await node(page, 'members').locator('.thead-name').click();
   await written();

@@ -133,8 +133,7 @@ export function LinePreview(props: {
         >
           {made?.ok ? (
             <>
-              {t('fk.one')}
-              <span className="mono">{fkText(made.table, made.fk)}</span>
+              {t('fk.one')} <span className="mono">{fkText(made.table, made.fk)}</span>{' '}
               {made.columns.length > 0 && (
                 <span className="line-new">
                   {t('fk.newColumn', {
