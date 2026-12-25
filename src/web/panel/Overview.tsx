@@ -5,7 +5,7 @@
 import { AlertIcon, CheckCircleIcon } from '@primer/octicons-react';
 import { SegmentedControl } from '@primer/react';
 import { KeybindingHint } from '@primer/react/experimental';
-import type { ReactNode } from 'react';
+import type { ReactNode, RefObject } from 'react';
 import type { Notation, ViewDiagnostic, ViewSchema } from '../../core/view';
 import { type EndKind, markerId } from '../diagram/Markers';
 import {
@@ -179,12 +179,14 @@ const LANGS: { lang: Lang; name: string }[] = [
 
 /** How to work with the diagram, and what its marks and lines mean. Opened from "?". */
 export function Help({
+  bodyRef,
   notation,
   pointing,
   onPointing,
   lang,
   onLang,
 }: {
+  bodyRef: RefObject<HTMLDivElement | null>;
   notation: Notation;
   pointing: Pointing;
   onPointing: (pointing: Pointing) => void;
@@ -199,7 +201,7 @@ export function Help({
     </>
   );
   return (
-    <div className="help-body">
+    <div ref={bodyRef} className="help-body" tabIndex={-1}>
       <div className="controls-head">
         {/* In both languages: whoever looks for it may not read the one the page is in. */}
         <h3 className="section-title">{lang === 'ja' ? '言語 / Language' : 'Language / 言語'}</h3>

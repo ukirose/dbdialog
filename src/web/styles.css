@@ -1563,6 +1563,7 @@ body {
 }
 
 .help-body {
+  outline: none;
   max-height: 72vh;
   padding: 12px 16px 16px;
   overflow: auto;

@@ -402,6 +402,8 @@ function Diagram() {
     setCommenting((v) => !v && modeRef.current !== 'view');
   }, []);
   const cardOpen = card !== null;
+  /** Gets the focus when it opens, not its first button: that would look chosen. */
+  const help = useRef<HTMLDivElement>(null);
 
   const threads = useMemo(() => state?.threads ?? [], [state]);
   /** The threads the open card shows. */
@@ -1738,6 +1740,7 @@ function Diagram() {
               open={helpOpen}
               onOpen={() => setHelpOpen(true)}
               onClose={() => setHelpOpen(false)}
+              focusTrapSettings={{ initialFocusRef: help }}
               width="large"
               align="end"
               renderAnchor={(p) => (
@@ -1751,6 +1754,7 @@ function Diagram() {
               )}
             >
               <Help
+                bodyRef={help}
                 notation={notation}
                 pointing={pointing}
                 onPointing={changePointing}
