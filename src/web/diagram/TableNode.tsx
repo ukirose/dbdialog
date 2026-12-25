@@ -132,13 +132,14 @@ function fieldOf(chosen: boolean, edit: () => void) {
  * nothing else can be read: as large on the screen as elsewhere, if the box has
  * the room, on up to three lines. `grow`: how many times smaller the diagram is.
  */
-function BigName({ name, grow }: { name: string; grow: number }) {
+function BigName({ name, grow, edit }: { name: string; grow: number; edit: () => void }) {
   // A character of half width takes 0.62 of the size of the font at most, a line 1.25.
   const fits = nameWidths(name).map(
     (w, i) => `min(${(92 / (w * 0.62)).toFixed(1)}cqw, ${(88 / ((i + 1) * 1.25)).toFixed(1)}cqh)`,
   );
   return (
-    <div className="tname">
+    // biome-ignore lint/a11y/noStaticElementInteractions: Enter on the chosen box does the same
+    <div className="tname" onDoubleClick={edit}>
       <span style={{ fontSize: `min(${13 * grow}px, max(${fits.join(', ')}))` }}>
         {nameParts(name).map((part, i) => (
           // biome-ignore lint/suspicious/noArrayIndexKey: the parts of a name have no other identity
@@ -641,7 +642,9 @@ export const TableNode = memo(function TableNode({ data, selected }: NodeProps<T
         onPointerDown={onResize}
         onDoubleClick={() => act.setWidth(tbl.name, null)}
       />
-      {small && <BigName name={tbl.name} grow={grow} />}
+      {small && (
+        <BigName name={tbl.name} grow={grow} edit={() => act.edit(tbl.name, 'table-name')} />
+      )}
     </div>
   );
 });

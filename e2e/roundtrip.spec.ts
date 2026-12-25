@@ -1594,6 +1594,12 @@ test('a small diagram shows the names of the tables, as large as they can be rea
   await box.click();
   await expect(page.locator('#dbdialog-panel .panel-title').first()).toHaveText('loans');
   await expect(page.locator('.trow.is-chosen')).toHaveCount(0);
+  // The name is written in as it is in a large diagram, which it becomes for that.
+  await page.keyboard.press('Escape');
+  await still(page);
+  await box.dblclick();
+  await expect(box.locator('.cell-input')).toHaveValue('loans');
+  await page.keyboard.press('Escape');
 });
 
 test('a cell of the chosen row looks like a field, and one click writes in it', async ({
