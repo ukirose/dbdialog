@@ -15,7 +15,7 @@ cp test/fixtures/library.sql /tmp/schema.sql
 npm run dev -- /tmp/schema.sql
 ```
 
-Use `npm ci`, not `npm install`: another version of npm rewrites
+Use `npm ci`, not `npm install`: some versions of npm rewrite
 `package-lock.json`. The other commands are in the
 [README](README.md#development).
 
