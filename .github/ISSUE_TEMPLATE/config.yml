@@ -1,0 +1,4 @@
+contact_links:
+  - name: Vulnerability
+    url: https://github.com/ukirose/dbdialog/security/advisories/new
+    about: Report it in private
