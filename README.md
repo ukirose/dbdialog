@@ -255,10 +255,10 @@ curl -X POST http://127.0.0.1:4321/api/ops -H 'Content-Type: application/json' -
 
 ## Development
 
-Requires Node.js 22 or later (development uses Node 24).
+Requires Node.js 24.11 or later, or 22.18 and later in version 22 (23 and 25 are not supported by the build tools). [CONTRIBUTING.md](CONTRIBUTING.md) says how to send a change.
 
 ```sh
-npm install
+npm ci
 npm run dev -- path/to/schema.sql   # server with Vite hot reload
 npm run lint                        # Biome
 npm run typecheck
