@@ -57,6 +57,14 @@ export function enclosed(area: Rect, canvas: Element): Thing[] {
   const out: Thing[] = [];
   const whole = new Set<string>();
   for (const box of canvas.querySelectorAll('.tnode[data-about]')) {
+    if (box.classList.contains('is-small')) {
+      // Its rows do not show: it is taken as a whole.
+      if (takes(area, box)) {
+        out.push(...read(box));
+        for (const x of read(box)) whole.add(x.table);
+      }
+      continue;
+    }
     const head = box.querySelector('.thead');
     const rows = [...box.querySelectorAll('.trow[data-about], .tkey[data-about]')];
     const taken = rows.filter((x) => takes(area, x));

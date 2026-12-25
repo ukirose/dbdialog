@@ -44,17 +44,10 @@ export interface ThreadMessage {
   send: boolean;
   /** Whether an agent has got it. */
   delivered: boolean;
-  /** In the chat: what was chosen on the diagram when the user wrote it. */
-  about?: ThreadSpot;
 }
 
 export interface Thread {
   id: number;
-  /**
-   * The conversation in the sidebar, not a comment: it has no pin, and `spot` is
-   * what its latest message is about. Only the user ends it.
-   */
-  chat?: boolean;
   spot: ThreadSpot;
   messages: ThreadMessage[];
   /** A suggested edit; null for a comment. */
@@ -155,9 +148,6 @@ export function threadSpots(schema: Schema, spot: ThreadSpot): SelectionSpot[] {
 
 const lineText = ([a, b]: [number, number]) => (a === b ? `line ${a}` : `lines ${a}-${b}`);
 
-/** Of a chat, this many of the latest messages are told each time. */
-const CHAT_TOLD = 12;
-
 /** More lines than this are not quoted: the agent has the file. */
 const MOST_LINES = 200;
 
@@ -202,7 +192,7 @@ export function describeThreads(answers: ThreadAnswer[], path: (file: string) =>
   for (const { thread: t, spots, file } of answers) {
     const p = path(file);
     const [first, ...list] = describePlace(t.spot, spots);
-    const what = t.chat ? 'Chat' : t.ops ? 'Suggested edit' : 'Comment';
+    const what = t.ops ? 'Suggested edit' : 'Comment';
     out.push(`${what} ${t.id} in DBdialog: ${p}${first}`, ...list);
     if (t.ops) {
       if (t.blocked) out.push(`It no longer applies to the file: ${t.blocked.message}`);
@@ -217,17 +207,15 @@ export function describeThreads(answers: ThreadAnswer[], path: (file: string) =>
       const sql = excerpt(spots);
       if (sql) out.push('```sql', sql, '```');
     }
-    for (const m of t.chat ? t.messages.slice(-CHAT_TOLD) : t.messages) {
+    for (const m of t.messages) {
       if (m.by === 'user' && !m.send) continue; // A note the user kept to themselves.
       if (m.text) out.push(`${m.by === 'user' ? 'User' : 'You'}: ${m.text}`);
     }
     const cmd = `npx dbdialog comments ${quote(p)}`;
     out.push(
-      t.chat
-        ? `→ Do what the last message asks, then answer in the chat, which stays open: ${cmd} reply ${t.id} "…"`
-        : t.ops
-          ? `→ Check it. If it is sound: ${cmd} apply ${t.id}   Otherwise say why: ${cmd} reply ${t.id} "…"`
-          : `→ When done: ${cmd} resolve ${t.id} "what you did"   To ask or answer: ${cmd} reply ${t.id} "…"`,
+      t.ops
+        ? `→ Check it. If it is sound: ${cmd} apply ${t.id}   Otherwise say why: ${cmd} reply ${t.id} "…"`
+        : `→ When done: ${cmd} resolve ${t.id} "what you did"   To ask or answer: ${cmd} reply ${t.id} "…"`,
       '',
     );
   }

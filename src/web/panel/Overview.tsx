@@ -20,7 +20,7 @@ import {
   UqMark,
 } from '../diagram/marks';
 import type { Pointing } from '../diagram/wheel';
-import { t } from '../i18n';
+import { type Lang, t } from '../i18n';
 import { PanelHeader } from './controls';
 import { Diagnostics } from './TablePanel';
 
@@ -28,6 +28,7 @@ export function Overview(props: {
   schema: ViewSchema;
   diagText: (d: ViewDiagnostic) => string;
   onJump: (d: ViewDiagnostic) => void;
+  onClose: () => void;
   /** The comments, under the warnings. */
   children?: ReactNode;
 }) {
@@ -40,6 +41,7 @@ export function Overview(props: {
         icon={problems.length ? <AlertIcon size={16} /> : <CheckCircleIcon size={16} />}
         title={t('overview.title')}
         meta={problems.length ? String(problems.length) : undefined}
+        onClose={props.onClose}
       />
       <section className="section">
         {problems.length === 0 && <p className="hint">{t('overview.noProblems')}</p>}
@@ -170,15 +172,24 @@ function Controls(props: { pointing: Pointing; onPointing: (pointing: Pointing) 
   );
 }
 
+const LANGS: { lang: Lang; name: string }[] = [
+  { lang: 'en', name: 'English' },
+  { lang: 'ja', name: '日本語' },
+];
+
 /** How to work with the diagram, and what its marks and lines mean. Opened from "?". */
 export function Help({
   notation,
   pointing,
   onPointing,
+  lang,
+  onLang,
 }: {
   notation: Notation;
   pointing: Pointing;
   onPointing: (pointing: Pointing) => void;
+  lang: Lang;
+  onLang: (lang: Lang) => void;
 }) {
   const idef = notation === 'idef1x';
   const entry = (sample: ReactNode, text: string) => (
@@ -189,6 +200,21 @@ export function Help({
   );
   return (
     <div className="help-body">
+      <div className="controls-head">
+        {/* In both languages: whoever looks for it may not read the one the page is in. */}
+        <h3 className="section-title">{lang === 'ja' ? '言語 / Language' : 'Language / 言語'}</h3>
+        <SegmentedControl
+          aria-label="Language"
+          size="small"
+          onChange={(i) => onLang(LANGS[i]?.lang ?? 'en')}
+        >
+          {LANGS.map((x) => (
+            <SegmentedControl.Button key={x.lang} selected={x.lang === lang}>
+              {x.name}
+            </SegmentedControl.Button>
+          ))}
+        </SegmentedControl>
+      </div>
       <Controls pointing={pointing} onPointing={onPointing} />
       <h3 className="section-title">
         {t('legend.title')} · {idef ? 'IDEF1X' : 'IE'}

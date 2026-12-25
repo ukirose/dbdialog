@@ -59,7 +59,11 @@ export function Search(props: { tables: ViewTable[]; onPick: (hit: Hit) => void 
         size="small"
         block
         leadingVisual={SearchIcon}
-        trailingVisual={<KeybindingHint keys="Mod+k" size="small" />}
+        trailingVisual={
+          <span className="search-key">
+            <KeybindingHint keys="Mod+k" size="small" />
+          </span>
+        }
         placeholder={t('search.placeholder')}
         aria-label={t('search.label')}
         role="combobox"
