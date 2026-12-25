@@ -1710,15 +1710,18 @@ function Diagram() {
                 variant="invisible"
                 className={`problems ${errorCount > 0 ? 'has-errors' : 'has-warnings'}`}
                 leadingVisual={AlertIcon}
+                aria-label={t('toolbar.problems', { n: problemCount })}
                 onClick={showOverview}
               >
-                {t('toolbar.problems', { n: problemCount })}
+                <span className="when-wide">{t('toolbar.problems', { n: problemCount })}</span>
+                <span className="when-narrow">{problemCount}</span>
               </Button>
             )}
             {openCount > 0 && !viewing && (
               <Button
                 size="small"
                 variant="invisible"
+                aria-label={t('talk.count', { n: openCount })}
                 leadingVisual={CommentDiscussionIcon}
                 onClick={() => {
                   showOverview();
@@ -1727,7 +1730,8 @@ function Diagram() {
                   );
                 }}
               >
-                {t('talk.count', { n: openCount })}
+                <span className="when-wide">{t('talk.count', { n: openCount })}</span>
+                <span className="when-narrow">{openCount}</span>
               </Button>
             )}
             <AnchoredOverlay

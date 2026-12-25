@@ -112,11 +112,27 @@ body {
   --button-invisible-iconColor-hover: var(--fgColor-danger);
 }
 
-/* On one line beside a conversation too. */
+/* A count in the top bar: only its number where room is short. */
+.when-narrow {
+  display: none;
+}
+
+/* On one line beside a conversation too, also with both counts. */
 @media (max-width: 760px) {
-  .appbar,
-  .appbar-actions {
+  .when-wide {
+    display: none;
+  }
+
+  .when-narrow {
+    display: inline;
+  }
+
+  .appbar {
     column-gap: var(--base-size-8);
+  }
+
+  .appbar-actions {
+    column-gap: var(--base-size-4);
   }
 
   .appbar-brand {
@@ -125,7 +141,7 @@ body {
   }
 
   .appbar .search {
-    flex-basis: 120px;
+    flex-basis: 72px;
     margin-left: 0;
   }
 

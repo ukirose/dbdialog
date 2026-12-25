@@ -1533,6 +1533,10 @@ test('the page fits a narrow window: nothing runs past it, or under the bar', as
     await page.setViewportSize({ width, height: 800 });
     await expect.poll(faults).toEqual({ past: 0, bar: false, map: false, credit: false });
   }
+  // Beside a conversation the top bar is one line, with the count of comments in it.
+  await page.setViewportSize({ width: 680, height: 900 });
+  await expect(page.getByRole('button', { name: 'Discussion 1' })).toBeVisible();
+  expect((await page.locator('.appbar').boundingBox())?.height).toBeLessThan(60);
   await clearThreads(page);
 });
 
