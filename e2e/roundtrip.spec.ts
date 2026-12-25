@@ -68,6 +68,26 @@ const still = (page: Page) =>
       }),
   );
 
+/** Chooses in the "Display" menu of the bar at the bottom. */
+async function display(
+  page: Page,
+  role: 'menuitem' | 'menuitemradio' | 'menuitemcheckbox',
+  name: string,
+) {
+  await page.getByRole('button', { name: 'Display' }).click();
+  await page.getByRole(role, { name }).click();
+}
+
+/** Switches the language, under "?". */
+async function speak(page: Page, name: 'English' | '日本語') {
+  await page.keyboard.press('?');
+  await page.getByRole('button', { name }).click();
+  await page.keyboard.press('Escape');
+}
+
+/** Opens the sidebar by hand: it stays, also with nothing chosen. */
+const openSidebar = (page: Page) => page.getByRole('button', { name: 'Open the sidebar' }).click();
+
 /** Starts a foreign key at a column; the next click names its other end. */
 async function linkFrom(page: Page, table: string, column: string) {
   await rowOf(page, table, column).click({ button: 'right' });
@@ -502,14 +522,15 @@ test('the page starts in English and remembers a switch to Japanese', async ({ p
     'data-tip',
     /^Foreign key/,
   );
-  await page.getByRole('combobox', { name: 'language' }).selectOption('ja');
+  await speak(page, '日本語');
   await expect(page.getByRole('button', { name: '表を追加' })).toBeVisible();
   await expect(page.locator('html')).toHaveAttribute('lang', 'ja');
   // The boxes are re-drawn in the new language too.
   await expect(node(page, 'members').locator('.mark-fk')).toHaveAttribute('data-tip', /^外部キー/);
   await page.reload();
   await expect(page.getByRole('button', { name: '表を追加' })).toBeVisible();
-  await page.getByRole('combobox', { name: 'language' }).selectOption('en');
+  await speak(page, 'English');
+  await expect(page.getByRole('button', { name: 'Add table' })).toBeVisible();
 });
 
 /** Every row of every box: one line, and nothing sticking out of the box. */
@@ -654,6 +675,7 @@ test('lines start at the rows of the key columns, one per column pair', async ({
 test('the sidebar widens to the left, and the browser remembers its width', async ({ page }) => {
   const panel = page.locator('aside.panel');
   const width = async () => Math.round((await panel.boundingBox())?.width ?? 0);
+  await openSidebar(page);
   const w0 = await width();
   const edge = await page.locator('.panel-resizer').boundingBox();
   if (!edge) throw new Error('no resize edge');
@@ -663,7 +685,55 @@ test('the sidebar widens to the left, and the browser remembers its width', asyn
   await page.mouse.up();
   await expect.poll(width).toBe(w0 + 150);
   await page.reload();
+  await openSidebar(page);
   await expect.poll(width).toBe(w0 + 150);
+});
+
+test('the sidebar opens for what is chosen, and leaves with it', async ({ page }) => {
+  await page.setViewportSize({ width: 680, height: 900 });
+  await page.reload();
+  await expect(page.locator('.app[data-fitted="true"]')).toBeVisible();
+  const panel = page.locator('aside.panel');
+  const view = () => page.locator('.react-flow__viewport').evaluate((el) => el.style.transform);
+  const before = await view();
+  await expect(panel).toBeHidden();
+  // The box furthest to the right, which the sidebar would cover: the diagram makes way.
+  const far = await page.locator('.react-flow__node').evaluateAll((els) => {
+    const right = (el: Element) => el.getBoundingClientRect().right;
+    return els.reduce((a, b) => (right(b) > right(a) ? b : a)).getAttribute('data-id');
+  });
+  const box = node(page, far ?? '');
+  await box.click();
+  await expect(panel).toBeVisible();
+  const right = async () => {
+    const b = await box.boundingBox();
+    return b ? b.x + b.width : Number.POSITIVE_INFINITY;
+  };
+  const edge = (await panel.boundingBox())?.x ?? 0;
+  await expect.poll(right).toBeLessThan(edge);
+  // Nothing chosen: it goes, and the diagram is back where it was.
+  await page.keyboard.press('Escape');
+  await expect(panel).toBeHidden();
+  await expect.poll(view).toBe(before);
+  // A double click edits on the diagram, which needs no sidebar.
+  await page.setViewportSize({ width: 1600, height: 1000 });
+  await page.reload(); // Large enough to show the rows.
+  await expect(page.locator('.app[data-fitted="true"]')).toBeVisible();
+  await rowOf(page, 'loans', 'status').locator('.cell-type').dblclick();
+  await expect(page.locator('.cell-input')).toBeVisible();
+  await page.waitForTimeout(500);
+  await expect(panel).toBeHidden();
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(500);
+  await expect(panel).toBeHidden();
+  // Opened by hand, it stays.
+  await page.keyboard.press('Escape');
+  await openSidebar(page);
+  await expect(panel).toContainText('Warnings');
+  await rowOf(page, 'loans', 'status').locator('.cell-marks').click();
+  await expect(panel).toContainText('loans');
+  await page.keyboard.press('Escape');
+  await expect(panel).toContainText('Warnings');
 });
 
 test('the sidebar closes, stays closed after a reload, and opens for the details', async ({
@@ -671,6 +741,8 @@ test('the sidebar closes, stays closed after a reload, and opens for the details
 }) => {
   const panel = page.locator('aside.panel');
   const canvasWidth = async () => (await page.locator('.canvas').boundingBox())?.width ?? 0;
+  await node(page, 'tenants').click();
+  await expect(panel).toBeVisible();
   const before = await canvasWidth();
   await page.getByRole('button', { name: 'Close the sidebar' }).click();
   await expect(panel).toBeHidden();
@@ -678,6 +750,8 @@ test('the sidebar closes, stays closed after a reload, and opens for the details
   await expect.poll(canvasWidth).toBeGreaterThan(before + 200);
   await page.reload();
   await expect(page.locator('.app[data-fitted="true"]')).toBeVisible();
+  await node(page, 'tenants').click();
+  await page.waitForTimeout(500);
   await expect(panel).toBeHidden();
   // Asking for the details of a column opens it again.
   await node(page, 'loans').locator('.trow[data-column="status"]').click({ button: 'right' });
@@ -731,7 +805,7 @@ async function linesBehindBoxes(page: Page): Promise<string[]> {
 test('the automatic layout routes every line around the boxes, and keeps it after a reload', async ({
   page,
 }) => {
-  await page.getByRole('button', { name: 'Auto layout' }).click();
+  await display(page, 'menuitem', 'Auto layout');
   await expect.poll(() => Object.keys(savedLayout().routes ?? {}).length).toBeGreaterThan(10);
   await expect.poll(() => linesBehindBoxes(page)).toEqual([]);
   await page.reload();
@@ -780,7 +854,7 @@ test('a box shows its primary key above a line, and the notation switches betwee
   });
   expect(await lineOf(page, 'orders')).toMatchObject({ dashed: true, end: 'zeroOrOne' });
 
-  await page.getByRole('button', { name: 'IDEF1X' }).click();
+  await display(page, 'menuitemradio', 'IDEF1X');
   expect(await lineOf(page, 'order_items')).toEqual({
     dashed: false,
     start: 'dot',
@@ -1316,7 +1390,9 @@ test('Delete and the arrows act on a line or on framed tables, and not in the vi
   await press('Control+z');
   await expect.poll(read).toBe(before);
 
-  await press('Escape');
+  // Nothing chosen: the sidebar goes, and the diagram is back where it was, all of it in sight.
+  await page.locator('.panel-header').getByRole('button', { name: 'Close' }).click();
+  await still(page);
   const frame = async (names: string[]) => {
     const all = await Promise.all(names.map((name) => node(page, name).boundingBox()));
     const edge = (f: (b: { x: number; y: number; width: number; height: number }) => number) =>
@@ -1428,52 +1504,12 @@ test('Ctrl+Z takes back edits, deletions and moves, and Shift does them again', 
   await undo();
   await expect.poll(read).toBe(before);
   // In a field, it is the typing that is taken back.
-  await page.getByRole('button', { name: 'Chat', exact: true }).click();
-  await page.getByRole('textbox', { name: 'Message to the agent' }).fill('x');
+  await page.keyboard.press('Escape'); // With nothing chosen, the sidebar is about the whole schema.
+  await page.getByRole('button', { name: 'Open the sidebar' }).click();
+  await page.getByRole('button', { name: 'Comment on the whole schema' }).click();
+  await page.getByRole('dialog', { name: 'Discussion' }).getByRole('textbox').fill('x');
   await undo();
   expect(await at()).toBe(from);
-});
-
-test('the chat in the sidebar knows what is chosen, and shows the answer', async ({ page }) => {
-  await clearThreads(page);
-  await page.getByRole('button', { name: 'Chat', exact: true }).click();
-  const chosen = page.locator('.chat-chosen');
-  await expect(chosen).toHaveCount(0);
-  await node(page, 'loans').locator('.trow[data-column="status"] .cell-name').click();
-  await expect(chosen).toContainText('loans.status');
-  const input = page.getByRole('textbox', { name: 'Message to the agent' });
-  await input.fill('Is this wide enough?');
-  await input.press('Enter');
-  await expect(input).toHaveValue('');
-  const log = page.getByRole('log');
-  await expect(log).toContainText('Is this wide enough?');
-  await expect(page.locator('.pin')).toHaveCount(0);
-  const got = await (await api(page, '/api/threads/take', { session: 'e2e-chat' })).json();
-  expect(got[0].spots[0].label).toBe('column status of table loans');
-  await api(page, '/api/threads/reply', { id: got[0].thread.id, by: 'agent', text: 'Yes.' });
-  await expect(log).toContainText('Yes.');
-  await expect(page.getByRole('status')).toHaveCount(0); // It is there to read: no notice.
-
-  // Several tables, framed with Shift and a drag.
-  await page.getByRole('button', { name: 'Not about this' }).click();
-  const boxes = [
-    await node(page, 'tenants').boundingBox(),
-    await node(page, 'members').boundingBox(),
-  ];
-  const edge = (f: (b: { x: number; y: number; width: number; height: number }) => number) =>
-    boxes.map((b) => (b ? f(b) : 0));
-  await page.keyboard.down('Shift');
-  await page.mouse.move(Math.min(...edge((b) => b.x)) - 8, Math.min(...edge((b) => b.y)) - 8);
-  await page.mouse.down();
-  const right = Math.max(...edge((b) => b.x + b.width));
-  await page.mouse.move(right + 5, Math.max(...edge((b) => b.y + b.height)) + 5, { steps: 5 });
-  await page.mouse.up();
-  await page.keyboard.up('Shift');
-  await expect(chosen).toContainText('tenants');
-  await expect(chosen).toContainText('members');
-  await page.getByRole('button', { name: 'New chat' }).click();
-  await expect(log).not.toContainText('Yes.');
-  await clearThreads(page);
 });
 
 test('the page fits a narrow window: nothing runs past it, or under the bar', async ({ page }) => {
@@ -1497,6 +1533,10 @@ test('the page fits a narrow window: nothing runs past it, or under the bar', as
     await page.setViewportSize({ width, height: 800 });
     await expect.poll(faults).toEqual({ past: 0, bar: false, map: false, credit: false });
   }
+  // Beside a conversation the top bar is one line, with the count of comments in it.
+  await page.setViewportSize({ width: 680, height: 900 });
+  await expect(page.getByRole('button', { name: 'Discussion 1' })).toBeVisible();
+  expect((await page.locator('.appbar').boundingBox())?.height).toBeLessThan(60);
   await clearThreads(page);
 });
 
@@ -1522,6 +1562,67 @@ test('a dialog covers the bar at the bottom', async ({ page }) => {
     return el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
   });
   expect(barIsOnTop).toBe(false);
+});
+
+test('a small diagram shows the names of the tables, as large as they can be read', async ({
+  page,
+}) => {
+  const box = node(page, 'loans');
+  const row = rowOf(page, 'loans', 'status');
+  await expect(box.locator('.tname')).toHaveCount(0);
+  const sizeOf = () =>
+    box.evaluate((el) => [(el as HTMLElement).offsetWidth, (el as HTMLElement).offsetHeight]);
+  const size = await sizeOf();
+  const zoom = async () => parseInt((await page.locator('.zoom-level').textContent()) ?? '', 10);
+  while ((await zoom()) >= 50) {
+    const was = await zoom();
+    await page.getByRole('button', { name: 'Zoom out' }).click();
+    await expect.poll(zoom).toBeLessThan(was);
+    await still(page);
+  }
+  await expect(box.locator('.tname')).toHaveText('loans');
+  await expect(row).toBeHidden();
+  // The box keeps its size: the lines end where they did.
+  expect(await sizeOf()).toEqual(size);
+  const names = await page.locator('.tname > span').evaluateAll((els) =>
+    els.map((el) => {
+      const [name, own] = [
+        el.getBoundingClientRect(),
+        el.closest('.tnode')?.getBoundingClientRect(),
+      ];
+      return own && name.width <= own.width && name.height <= own.height;
+    }),
+  );
+  expect(names).not.toContain(false);
+  // A click chooses the table, not a row that does not show.
+  await box.click();
+  await expect(page.locator('#dbdialog-panel .panel-title').first()).toHaveText('loans');
+  await expect(page.locator('.trow.is-chosen')).toHaveCount(0);
+  // The name is written in as it is in a large diagram, which it becomes for that.
+  await page.keyboard.press('Escape');
+  await still(page);
+  await box.dblclick();
+  await expect(box.locator('.cell-input')).toHaveValue('loans');
+  await page.keyboard.press('Escape');
+});
+
+test('a cell of the chosen row looks like a field, and one click writes in it', async ({
+  page,
+}) => {
+  const cell = rowOf(page, 'loans', 'status').locator('.cell-type');
+  const frame = () => cell.evaluate((el) => getComputedStyle(el, '::after').borderTopColor);
+  const none = await frame();
+  await cell.hover();
+  await expect.poll(frame).not.toBe(none);
+  await expect(cell).toHaveCSS('cursor', 'text');
+  await cell.click();
+  await expect(page.locator('.cell-input')).toHaveCount(0); // The first click only chooses.
+  await page.mouse.move(5, 5);
+  await expect.poll(frame).not.toBe(none);
+  await cell.click();
+  await expect(cell.locator('.cell-input')).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.cell-input')).toHaveCount(0);
 });
 
 test('the map shows only while a box is out of sight', async ({ page }) => {
@@ -1637,7 +1738,10 @@ test('the view mode hides the comments and changes nothing', async ({ page }) =>
   await setMode(page, 'Edit', 'View');
   await expect(page.locator('.pin')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Add table' })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Auto layout' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Display' }).click();
+  await expect(page.getByRole('menuitemcheckbox', { name: 'Descriptions' })).toBeVisible();
+  await expect(page.getByRole('menuitem', { name: 'Auto layout' })).toHaveCount(0);
+  await page.keyboard.press('Escape');
   // The lines still find their rows.
   await expect(page.locator('.react-flow__edge').first()).toBeAttached();
   const row = node(page, 'loans').locator('.trow[data-column="status"]');
@@ -1645,7 +1749,7 @@ test('the view mode hides the comments and changes nothing', async ({ page }) =>
   await expect(page.locator('.cell-input')).toHaveCount(0);
   await row.click({ button: 'right' });
   await expect(page.getByRole('menuitem')).toHaveText(['Open details']);
-  await page.keyboard.press('Escape');
+  await page.getByRole('menuitem').click();
   const panel = page.locator('#dbdialog-panel');
   await expect(panel.getByRole('button', { name: 'Delete' })).toHaveCount(0);
   await expect(panel.getByRole('textbox').first()).toHaveAttribute('readonly', '');
@@ -1670,9 +1774,7 @@ test('a pin does not widen its box, so the lines keep their way', async ({ page 
   await clearThreads(page);
 });
 
-test('a pin stays large in a small diagram, with the menu of its row beside it', async ({
-  page,
-}) => {
+test('a pin stays large in a small diagram, over the name of its table', async ({ page }) => {
   await clearThreads(page);
   await api(page, '/api/threads', {
     spot: onColumn('loans', 'status'),
@@ -1687,9 +1789,10 @@ test('a pin stays large in a small diagram, with the menu of its row beside it',
   await expect
     .poll(async () => (await row.locator('.pin').boundingBox())?.width)
     .toBeGreaterThan(14);
-  await row.hover();
-  await row.locator('.row-menu').click();
-  await expect(page.getByRole('menuitem', { name: 'Comment to the agent…' })).toBeVisible();
+  // The row does not show, and neither does its menu; the pin opens what it stands for.
+  await expect(row.locator('.row-menu')).toBeHidden();
+  await row.locator('.pin').click();
+  await expect(page.getByRole('dialog', { name: 'Discussion' })).toBeVisible();
   await page.keyboard.press('Escape');
   await clearThreads(page);
 });

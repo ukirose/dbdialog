@@ -182,12 +182,6 @@ export class SchemaFile {
     return this.commented();
   }
 
-  /** A message in the chat of the sidebar, about what is chosen on the diagram. */
-  chat(spot: ThreadSpot, text: string): State {
-    this.threads.chat(spot, text);
-    return this.commented();
-  }
-
   reply(id: number, by: Author, text: string, send: boolean): State {
     const t = this.threads.find(id);
     if (t.closed === 'applied' || t.closed === 'discarded') this.threads.find(id, true);
@@ -200,7 +194,6 @@ export class SchemaFile {
     const t = this.threads.find(id, true);
     const { diff } = this.viewOf(t);
     if (text) this.threads.say(t, by, text, false);
-    if (t.chat && by === 'agent') return this.commented(); // Done with a message, not with the chat.
     this.threads.close(t, t.ops ? 'discarded' : 'resolved', diff);
     return this.commented();
   }

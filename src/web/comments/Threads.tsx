@@ -19,8 +19,6 @@ export interface ThreadActions {
   /** Each resolves to true when the server took it. */
   create(spot: ThreadSpot, text: string, send: boolean): Promise<boolean>;
   reply(id: number, text: string, send: boolean): Promise<boolean>;
-  /** Sends a message in the chat about what is chosen. */
-  chat(spot: ThreadSpot): (text: string) => Promise<boolean>;
   resolve(id: number): Promise<boolean>;
   apply(id: number): Promise<boolean>;
   clear(): Promise<boolean>;
@@ -108,13 +106,13 @@ function ThreadBody(props: {
   };
   const [replying, setReplying] = useState(drafts.has(`#${x.id}`));
   const input = useRef<HTMLTextAreaElement>(null);
-  const canReply = !x.chat && (!x.closed || x.closed === 'resolved');
+  const canReply = !x.closed || x.closed === 'resolved';
   const diff = dedent((x.diff ?? []).map((d) => d.text));
   return (
     <section className="talk-thread" data-thread={x.id}>
       <div className="talk-spot">
         {x.ops ? <FileDiffIcon size={14} /> : <CommentIcon size={14} />}
-        <span className="mono">{x.chat ? t('chat.title') : spotText(x.spot)}</span>
+        <span className="mono">{spotText(x.spot)}</span>
         <span className="hint">#{x.id}</span>
         {x.closed && <Label>{t(`talk.${x.closed}`)}</Label>}
       </div>
@@ -292,7 +290,7 @@ export function ThreadList(props: {
   onOpen: (anchor: HTMLElement, x: ViewThread) => void;
   onNew: (anchor: HTMLElement) => void;
 }) {
-  const open = props.threads.filter((x) => !x.closed && !x.chat);
+  const open = props.threads.filter((x) => !x.closed);
   const closed = props.threads.filter((x) => x.closed).reverse();
   const item = (x: ViewThread) => {
     // The last word; a suggestion without one is known by the first line it writes.
@@ -312,9 +310,7 @@ export function ThreadList(props: {
             <CommentIcon size={14} className="talk-row-icon" />
           )}
           <span className="talk-row-main">
-            <span className="talk-row-spot mono">
-              {x.chat ? t('chat.title') : spotText(x.spot)}
-            </span>
+            <span className="talk-row-spot mono">{spotText(x.spot)}</span>
             <span className={`talk-row-text${said ? '' : ' mono'}`}>{said ?? sql}</span>
           </span>
           {x.closed ? (

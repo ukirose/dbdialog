@@ -1,5 +1,5 @@
 import {
-  NoteIcon,
+  EyeIcon,
   RedoIcon,
   ScreenFullIcon,
   UndoIcon,
@@ -7,7 +7,7 @@ import {
   ZoomInIcon,
   ZoomOutIcon,
 } from '@primer/octicons-react';
-import { Button, IconButton, SegmentedControl } from '@primer/react';
+import { ActionList, ActionMenu, Button, IconButton } from '@primer/react';
 import { useReactFlow, useStore } from '@xyflow/react';
 import type { Notation } from '../../core/view';
 import type { CanStep, History } from '../history';
@@ -18,7 +18,7 @@ const NOTATIONS: { value: Notation; label: string }[] = [
   { value: 'idef1x', label: 'IDEF1X' },
 ];
 
-/** The floating bar at the bottom of the canvas: undo, zoom, fit, automatic layout, descriptions, notation. */
+/** The floating bar at the bottom of the canvas: undo, zoom, fit, and a menu for how the diagram is drawn. */
 export function CanvasToolbar(props: {
   showComments: boolean;
   onToggleComments: () => void;
@@ -84,43 +84,53 @@ export function CanvasToolbar(props: {
         onClick={() => flow.zoomIn({ duration: 150 })}
       />
       <span className="canvas-toolbar-sep" aria-hidden="true" />
-      <Button size="small" variant="invisible" leadingVisual={ScreenFullIcon} onClick={props.onFit}>
-        {t('toolbar.fit')}
-      </Button>
-      {props.onRelayout && (
-        <Button
-          size="small"
-          variant="invisible"
-          leadingVisual={WorkflowIcon}
-          onClick={props.onRelayout}
-        >
-          {t('toolbar.relayout')}
-        </Button>
-      )}
       <Button
         size="small"
         variant="invisible"
-        leadingVisual={NoteIcon}
-        aria-pressed={props.showComments}
-        onClick={props.onToggleComments}
+        className="fit"
+        leadingVisual={ScreenFullIcon}
+        onClick={props.onFit}
       >
-        {t('toolbar.descriptions')}
+        {t('toolbar.fit')}
       </Button>
-      <span className="canvas-toolbar-sep" aria-hidden="true" />
-      <span className="canvas-toolbar-label" aria-hidden="true">
-        {t('toolbar.notation')}
-      </span>
-      <SegmentedControl
-        aria-label={t('toolbar.notation')}
-        size="small"
-        onChange={(i) => props.onNotation(NOTATIONS[i]?.value ?? 'ie')}
-      >
-        {NOTATIONS.map((n) => (
-          <SegmentedControl.Button key={n.value} selected={props.notation === n.value}>
-            {n.label}
-          </SegmentedControl.Button>
-        ))}
-      </SegmentedControl>
+      <ActionMenu>
+        <ActionMenu.Button size="small" variant="invisible" leadingVisual={EyeIcon}>
+          {t('toolbar.display')}
+        </ActionMenu.Button>
+        <ActionMenu.Overlay align="end" side="outside-top">
+          <ActionList>
+            <ActionList.Group selectionVariant="multiple">
+              <ActionList.Item selected={props.showComments} onSelect={props.onToggleComments}>
+                {t('toolbar.descriptions')}
+              </ActionList.Item>
+            </ActionList.Group>
+            <ActionList.Divider />
+            <ActionList.Group selectionVariant="single">
+              <ActionList.GroupHeading>{t('toolbar.notation')}</ActionList.GroupHeading>
+              {NOTATIONS.map((n) => (
+                <ActionList.Item
+                  key={n.value}
+                  selected={props.notation === n.value}
+                  onSelect={() => props.onNotation(n.value)}
+                >
+                  {n.label}
+                </ActionList.Item>
+              ))}
+            </ActionList.Group>
+            {props.onRelayout && (
+              <>
+                <ActionList.Divider />
+                <ActionList.Item onSelect={props.onRelayout}>
+                  <ActionList.LeadingVisual>
+                    <WorkflowIcon />
+                  </ActionList.LeadingVisual>
+                  {t('toolbar.relayout')}
+                </ActionList.Item>
+              </>
+            )}
+          </ActionList>
+        </ActionMenu.Overlay>
+      </ActionMenu>
     </div>
   );
 }

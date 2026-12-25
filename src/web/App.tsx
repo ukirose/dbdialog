@@ -18,8 +18,6 @@ import {
   Button,
   Flash,
   IconButton,
-  SegmentedControl,
-  Select,
   useConfirm,
   VisuallyHidden,
 } from '@primer/react';
@@ -34,6 +32,7 @@ import {
   SelectionMode,
   useNodesState,
   useReactFlow,
+  type Viewport,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import { type PointerEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -59,7 +58,6 @@ import {
   undoEdit,
   useServerState,
 } from './api';
-import { Chat } from './comments/Chat';
 import { CommentMode } from './comments/CommentMode';
 import { type Mode, ModeMenu, ReadOnly, storedMode, storeMode } from './comments/mode';
 import { LoosePins } from './comments/Pins';
@@ -95,6 +93,7 @@ import {
   nodeSize,
   placeNew,
   rowCenter,
+  SMALL,
   toGrid,
 } from './diagram/geometry';
 import { LinePreview, usePointer } from './diagram/LinePreview';
@@ -168,19 +167,26 @@ const TOWARDS: Record<Side, [number, number]> = {
 };
 
 const SIDEBAR_KEY = 'dbdialog.sidebarWidth';
-const SIDEBAR_DEFAULT = 380;
 
-function storedSidebarWidth(): number {
+/** The width it was dragged to; null: the default (styles.css). */
+function storedSidebarWidth(): number | null {
   try {
     const n = Number(localStorage.getItem(SIDEBAR_KEY));
-    return Number.isFinite(n) && n >= 280 ? n : SIDEBAR_DEFAULT;
+    return Number.isFinite(n) && n >= 280 ? n : null;
   } catch {
-    return SIDEBAR_DEFAULT; // storage can be unavailable; the default still works
+    return null; // storage can be unavailable; the default still works
   }
 }
 
-/** Whether the sidebar is open; the browser remembers it, like the width. */
+/** Whether the sidebar opens for what is chosen; the browser remembers it, like the width. */
 const SIDEBAR_OPEN_KEY = 'dbdialog.sidebarOpen';
+/**
+ * How long a click waits before the sidebar opens: it takes room from the
+ * diagram, and the second click of a double click must not land on it.
+ */
+const DOUBLE_CLICK = 300;
+/** With less room than this left for the diagram, editing on it closes the sidebar. */
+const TIGHT = 480;
 
 function storedSidebarOpen(): boolean {
   try {
@@ -236,7 +242,7 @@ function Diagram() {
   const [lang, setLangState] = useState<Lang>(getLang());
   const uiLang = state?.ui?.lang;
   // The server says which language to start in (dbdialog --lang); a choice made
-  // in this browser's top bar wins.
+  // in this browser (under "?") wins.
   useEffect(() => {
     if (uiLang) setLangState(applyDefault(uiLang));
   }, [uiLang]);
@@ -303,7 +309,12 @@ function Diagram() {
   }, []);
   const [sidebarWidth, setSidebarWidth] = useState(storedSidebarWidth);
   const [sidebarOpen, setSidebarOpen] = useState(storedSidebarOpen);
-  const [tab, setTab] = useState<'details' | 'chat'>('details');
+  /** It is open for what is chosen: a click on the diagram asks for it. */
+  const [details, setDetails] = useState(false);
+  /** Opened by hand: it stays, also with nothing chosen, until it is closed by hand. */
+  const [kept, setKept] = useState(false);
+  const opening = useRef(0);
+  const sidebarShown = !linking && (kept || (sidebarOpen && details && selected !== null));
   const setSidebar = useCallback((open: boolean) => {
     setSidebarOpen(open);
     try {
@@ -349,6 +360,10 @@ function Diagram() {
     if (state) document.title = `DBdialog — ${state.schema.file}`;
   }, [state]);
 
+  useEffect(() => {
+    if (!selected) setDetails(false);
+  }, [selected]);
+
   // Forget what points at a table that is gone.
   useEffect(() => {
     const has = (name: string) => tables.some((x) => x.name === name);
@@ -387,6 +402,8 @@ function Diagram() {
     setCommenting((v) => !v && modeRef.current !== 'view');
   }, []);
   const cardOpen = card !== null;
+  /** Gets the focus when it opens, not its first button: that would look chosen. */
+  const help = useRef<HTMLDivElement>(null);
 
   const threads = useMemo(() => state?.threads ?? [], [state]);
   /** The threads the open card shows. */
@@ -394,10 +411,6 @@ function Diagram() {
     () => threads.filter((x) => card?.ids.includes(x.id)),
     [card, threads],
   );
-  const chat = threads.findLast((x) => x.chat && !x.closed) ?? null;
-  const chatShown = tab === 'chat' && sidebarOpen;
-  const chatShownRef = useRef(chatShown);
-  chatShownRef.current = chatShown;
   const pins = useMemo(() => pinsOf(tables, viewing ? [] : threads), [tables, threads, viewing]);
   const placesOf = (names: string[]): Places =>
     Object.fromEntries(
@@ -471,7 +484,6 @@ function Diagram() {
     return {
       create: async (spot, text, send) => written(await talk.create(spot, text, send)),
       reply: async (id, text, send) => written(await talk.reply(id, text, send)),
-      chat: (spot) => async (text) => took(await talk.chat(spot, text)),
       resolve: async (id) => took(await talk.resolve(id)),
       apply: async (id) => {
         const r = await history.inTurn(async () => {
@@ -503,10 +515,8 @@ function Diagram() {
     heard.current = Math.max(before ?? 0, last?.m.at ?? 0);
     if (before === null || !last || last.m.at <= before) return;
     if (modeRef.current === 'view' || onCard.current.includes(last.x.id)) return;
-    if (last.x.chat && chatShownRef.current) return;
-    const spot = last.x.chat ? t('chat.title') : spotText(last.x.spot);
     setToast({
-      text: t('talk.said', { spot, text: last.m.text }),
+      text: t('talk.said', { spot: spotText(last.x.spot), text: last.m.text }),
       tone: 'info',
     });
   }, [state, threads]);
@@ -749,6 +759,7 @@ function Diagram() {
               reach: reach(x.name),
               picking:
                 picking?.table === x.name ? { kind: picking.kind, columns: picking.columns } : null,
+              alone: selected === x.name,
               chosen: selected === x.name ? chosen : null,
             },
             selected: framing.current
@@ -963,7 +974,16 @@ function Diagram() {
     const toFullSize = (table: string) => {
       const f = now().flow;
       if (f.getZoom() < 0.9)
-        f.fitView({ nodes: [{ id: table }], minZoom: 1, maxZoom: 1, duration: 200 });
+        // The diagram may just have got the room of the sidebar.
+        setTimeout(
+          () => f.fitView({ nodes: [{ id: table }], minZoom: 1, maxZoom: 1, duration: 200 }),
+          60,
+        );
+    };
+    /** Something is edited on the diagram: the sidebar does not open, and goes if it is in the way. */
+    const makeRoom = () => {
+      clearTimeout(opening.current);
+      if ((canvas.current?.clientWidth ?? 0) < TIGHT) setDetails(false);
     };
     /** The editable cells of a box in Tab order: left to right, top to bottom. */
     const cellsOf = (tbl: ViewTable): [EditField, string | null][] => {
@@ -979,6 +999,7 @@ function Diagram() {
     return {
       edit(table, field, column = null) {
         if (now().mode === 'view') return;
+        makeRoom();
         toFullSize(table);
         setSelected(table);
         setEditing({ table, field, column });
@@ -1067,11 +1088,14 @@ function Diagram() {
       },
       openMenu(anchor, table, column) {
         if (now().mode === 'view') return;
+        clearTimeout(opening.current);
         menuAnchor.current = anchor;
         setMenu({ id: Date.now(), target: { kind: 'box', table, column } });
       },
       link(table, column) {
         if (now().mode === 'view' || now().picking) return;
+        clearTimeout(opening.current);
+        setDetails(false); // The other end may be under it.
         setSelected(table);
         setChosen(column);
         setGroup([]);
@@ -1094,6 +1118,7 @@ function Diagram() {
         if (!now().cardOpen) mark(pin ? elementsOf(pin.things) : []);
       },
       openColumnDraft(table, after) {
+        makeRoom();
         toFullSize(table);
         setSelected(table);
         setColDraft({ table, after });
@@ -1115,6 +1140,7 @@ function Diagram() {
         setColDraft(null);
       },
       startPick(table, kind) {
+        makeRoom();
         setSelected(table);
         setPicking({ table, kind, columns: [] });
       },
@@ -1245,12 +1271,22 @@ function Diagram() {
     setLinking((now) => (to && !now?.clicked ? now : null)); // Not one begun meanwhile.
   };
 
-  const select = useCallback((name: string | null, column: string | null = null) => {
-    setSelected(name);
-    setChosen(column);
-    setGroup([]);
-    setFocusFk(null);
+  /** What is chosen has its details in the sidebar, which opens for it in a moment. */
+  const openSoon = useCallback(() => {
+    clearTimeout(opening.current);
+    opening.current = window.setTimeout(() => setDetails(true), DOUBLE_CLICK);
   }, []);
+  const select = useCallback(
+    (name: string | null, column: string | null = null) => {
+      setSelected(name);
+      setChosen(column);
+      setGroup([]);
+      setFocusFk(null);
+      if (name) openSoon();
+      else clearTimeout(opening.current);
+    },
+    [openSoon],
+  );
   const onNodeClick: NodeMouseHandler<AnyNode> = useCallback(
     (e, node) => {
       if (node.type !== 'table') return;
@@ -1261,15 +1297,21 @@ function Diagram() {
         return;
       }
       select(node.id, col);
+      // A button of the box does its own thing: the details were not asked for.
+      if ((e.target as HTMLElement).closest('button, input')) clearTimeout(opening.current);
     },
     [actions, select],
   );
-  const chooseLine = useCallback((table: string, fkId: string) => {
-    setSelected(table);
-    setChosen(null);
-    setGroup([]);
-    setFocusFk({ table, fkId });
-  }, []);
+  const chooseLine = useCallback(
+    (table: string, fkId: string) => {
+      setSelected(table);
+      setChosen(null);
+      setGroup([]);
+      setFocusFk({ table, fkId });
+      openSoon();
+    },
+    [openSoon],
+  );
   const onEdgeClick: EdgeMouseHandler<FkEdgeType> = useCallback(
     (_e, edge) => {
       if (edge.data) chooseLine(edge.data.table, edge.data.fk.id);
@@ -1310,7 +1352,10 @@ function Diagram() {
   };
 
   /** Moves the diagram until a chosen row or box is on the screen. */
-  const reveal = (name: string) =>
+  const reveal = (
+    name: string,
+    moved?: (from: Viewport, to: Viewport, there: Promise<unknown>) => void,
+  ) =>
     requestAnimationFrame(() => {
       const area = canvas.current;
       const box = area?.querySelector(`.react-flow__node[data-id="${CSS.escape(name)}"]`);
@@ -1321,9 +1366,39 @@ function Diagram() {
         from < min || to - from > max - min ? min - from : Math.min(0, max - to);
       const dx = by(r.left, r.right, a.left + 24, a.right - 24);
       const dy = by(r.top, r.bottom, a.top + 24, a.bottom - 80);
-      const { x, y, zoom } = flow.getViewport();
-      if (dx || dy) flow.setViewport({ x: x + dx, y: y + dy, zoom }, { duration: 150 });
+      const from = flow.getViewport();
+      const to = { ...from, x: from.x + dx, y: from.y + dy };
+      if (!dx && !dy) return;
+      const there = flow.setViewport(to, { duration: 150 });
+      moved?.(from, to, there);
     });
+
+  // The sidebar opened over what was chosen: the diagram moves to show it, and
+  // back when the sidebar closes, unless it was moved in the meantime.
+  // `moving`: it is still on its way, and not yet at `to`.
+  const pushed = useRef<{ from: Viewport; to: Viewport; moving: boolean } | null>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only when it opens or closes
+  useEffect(() => {
+    if (sidebarShown) {
+      if (selected)
+        reveal(selected, (from, to, there) => {
+          const push = { from, to, moving: true };
+          const arrived = () => {
+            push.moving = false;
+          };
+          pushed.current = push;
+          there.then(arrived);
+          setTimeout(arrived, 1000); // Another move may cut it short: then it never arrives.
+        });
+      return;
+    }
+    const was = pushed.current;
+    pushed.current = null;
+    const { x, y, zoom } = flow.getViewport();
+    if (!was) return;
+    const stayed = zoom === was.to.zoom && Math.hypot(x - was.to.x, y - was.to.y) < 1;
+    if (was.moving || stayed) flow.setViewport(was.from, { duration: 150 });
+  }, [sidebarShown]);
 
   /** The arrow keys: through the rows of a box, and from box to box. */
   const step = (side: Side): boolean => {
@@ -1335,7 +1410,8 @@ function Diagram() {
       return true;
     }
     const { key, rest } = boxRows(selectedTable);
-    const rows = [...key, ...rest].map((c) => c.name);
+    // Rows that do not show (TableNode.tsx) are not stepped through.
+    const rows = flow.getZoom() < SMALL ? [] : [...key, ...rest].map((c) => c.name);
     const at = rows.indexOf(chosen ?? '');
     const row = side === 'down' ? rows[at + 1] : side === 'up' && at > 0 ? rows[at - 1] : null;
     const here = selectedTable.name;
@@ -1406,6 +1482,7 @@ function Diagram() {
       if (commenting) toggleCommenting();
       else if (linking) setLinking(null);
       else if (selected || group.length) select(null);
+      else if (kept) setKept(false);
       else return false;
       return true;
     }
@@ -1459,12 +1536,21 @@ function Diagram() {
       target = { kind: 'box', table: id, column };
       select(id, column);
     }
+    clearTimeout(opening.current); // The menu is what was asked for.
     setHover(null);
     at.style.left = `${x}px`;
     at.style.top = `${y}px`;
     menuAnchor.current = at;
     setMenu({ id: Date.now(), target });
   });
+
+  /** Chosen from a list, not on the diagram: the sidebar opens, and then the diagram goes there. */
+  const showChosen = (name: string, column: string | null) => {
+    select(name, column);
+    clearTimeout(opening.current);
+    setDetails(true);
+    setTimeout(() => goTo(name), 60);
+  };
 
   const goTo = (...names: string[]) =>
     flow.fitView({
@@ -1524,8 +1610,7 @@ function Diagram() {
   };
 
   const onPick = (hit: Hit) => {
-    select(hit.table, hit.column);
-    goTo(hit.table);
+    showChosen(hit.table, hit.column);
     canvas.current?.focus(); // The keys go on from there.
   };
 
@@ -1533,14 +1618,27 @@ function Diagram() {
     if (!d.table) return;
     const tbl = tables.find((x) => x.name === d.table);
     const col = typeof d.params.column === 'string' ? d.params.column : null;
-    select(d.table, tbl?.columns.find((c) => lower(c.name) === lower(col ?? ''))?.name ?? null);
-    goTo(d.table);
+    showChosen(d.table, tbl?.columns.find((c) => lower(c.name) === lower(col ?? ''))?.name ?? null);
   };
 
   /** Asked for the details: the sidebar is where they are. */
   const showDetails = () => {
-    setTab('details');
+    clearTimeout(opening.current);
     setSidebar(true);
+    setDetails(true);
+  };
+  /** What concerns the whole schema: the warnings and the comments. */
+  const showOverview = () => {
+    select(null);
+    setKept(true);
+  };
+  const toggleSidebar = () => {
+    clearTimeout(opening.current);
+    if (sidebarShown) setKept(false);
+    if (selected) {
+      setSidebar(!sidebarShown);
+      setDetails(!sidebarShown);
+    } else if (!sidebarShown) setKept(true);
   };
   /** Opens a new comment where the menu was. */
   const commentOn = (spot: ThreadSpot) => {
@@ -1555,7 +1653,7 @@ function Diagram() {
     const handle = e.currentTarget;
     handle.setPointerCapture(e.pointerId);
     const startX = e.clientX;
-    const startW = sidebarWidth;
+    const startW = handle.parentElement?.offsetWidth ?? 0;
     let w = startW;
     const move = (ev: globalThis.PointerEvent) => {
       w = Math.round(
@@ -1585,14 +1683,7 @@ function Diagram() {
   }
   const problemCount = state.schema.diagnostics.filter((d) => d.severity !== 'info').length;
   const errorCount = state.schema.diagnostics.filter((d) => d.severity === 'error').length;
-  const openCount = threads.filter((x) => !x.closed && !x.chat).length;
-  const chosenFk = selectedTable?.foreignKeys.find((f) => f.id === selectedFk);
-  /** What a message in the chat is about. */
-  const chatSpot = !selectedTable
-    ? on(...tables.filter((x) => group.includes(x.name)).map((x) => tableThing(x.name)))
-    : chosenFk
-      ? on(fkThing(selectedTable.name, chosenFk))
-      : on(chosen ? columnThing(selectedTable.name, chosen) : tableThing(selectedTable.name));
+  const openCount = threads.filter((x) => !x.closed).length;
   const fileName = state.schema.file.split(/[\\/]/).pop();
 
   return (
@@ -1607,46 +1698,49 @@ function Diagram() {
           <span className="appbar-file" data-tip={state.schema.file}>
             {fileName}
           </span>
-          <span className="appbar-meta">{t('toolbar.tables', { n: tables.length })}</span>
-          <span className={`sync is-${connection}`}>
-            <DotFillIcon size={16} className="sync-dot" />
-            {connection === 'open' ? t('toolbar.live') : t('toolbar.disconnected')}
-          </span>
+          {connection === 'closed' && (
+            <span className="offline" role="status">
+              <DotFillIcon size={16} />
+              {t('toolbar.disconnected')}
+            </span>
+          )}
           <Search tables={tables} onPick={onPick} />
           <div className="appbar-actions">
-            <Button
-              size="small"
-              variant="invisible"
-              className={`problems${errorCount > 0 ? ' has-errors' : problemCount > 0 ? ' has-warnings' : ''}`}
-              leadingVisual={problemCount > 0 ? AlertIcon : CheckCircleIcon}
-              onClick={() => {
-                select(null);
-                setTab('details');
-              }}
-            >
-              {t('toolbar.problems', { n: problemCount })}
-            </Button>
+            {problemCount > 0 && (
+              <Button
+                size="small"
+                variant="invisible"
+                className={`problems ${errorCount > 0 ? 'has-errors' : 'has-warnings'}`}
+                leadingVisual={AlertIcon}
+                aria-label={t('toolbar.problems', { n: problemCount })}
+                onClick={showOverview}
+              >
+                <span className="when-wide">{t('toolbar.problems', { n: problemCount })}</span>
+                <span className="when-narrow">{problemCount}</span>
+              </Button>
+            )}
             {openCount > 0 && !viewing && (
               <Button
                 size="small"
                 variant="invisible"
+                aria-label={t('talk.count', { n: openCount })}
                 leadingVisual={CommentDiscussionIcon}
                 onClick={() => {
-                  select(null);
-                  setTab('details');
-                  setSidebar(true);
+                  showOverview();
                   setTimeout(() =>
                     document.querySelector('[data-section="talk"]')?.scrollIntoView(),
                   );
                 }}
               >
-                {t('talk.count', { n: openCount })}
+                <span className="when-wide">{t('talk.count', { n: openCount })}</span>
+                <span className="when-narrow">{openCount}</span>
               </Button>
             )}
             <AnchoredOverlay
               open={helpOpen}
               onOpen={() => setHelpOpen(true)}
               onClose={() => setHelpOpen(false)}
+              focusTrapSettings={{ initialFocusRef: help }}
               width="large"
               align="end"
               renderAnchor={(p) => (
@@ -1659,7 +1753,17 @@ function Diagram() {
                 />
               )}
             >
-              <Help notation={notation} pointing={pointing} onPointing={changePointing} />
+              <Help
+                bodyRef={help}
+                notation={notation}
+                pointing={pointing}
+                onPointing={changePointing}
+                lang={lang}
+                onLang={(next) => {
+                  chooseLang(next);
+                  setLangState(next);
+                }}
+              />
             </AnchoredOverlay>
             {!viewing && (
               <Button size="small" leadingVisual={PlusIcon} onClick={() => addTable()}>
@@ -1678,26 +1782,14 @@ function Diagram() {
               </Button>
             )}
             <ModeMenu mode={mode} onChange={changeMode} />
-            <Select
-              size="small"
-              aria-label="language"
-              value={lang}
-              onChange={(e) => {
-                chooseLang(e.target.value as Lang);
-                setLangState(e.target.value as Lang);
-              }}
-            >
-              <Select.Option value="en">English</Select.Option>
-              <Select.Option value="ja">日本語</Select.Option>
-            </Select>
             <IconButton
-              icon={sidebarOpen ? SidebarCollapseIcon : SidebarExpandIcon}
-              aria-label={t(sidebarOpen ? 'panel.close' : 'panel.open')}
-              aria-expanded={sidebarOpen}
+              icon={sidebarShown ? SidebarCollapseIcon : SidebarExpandIcon}
+              aria-label={t(sidebarShown ? 'panel.close' : 'panel.open')}
+              aria-expanded={sidebarShown}
               aria-controls="dbdialog-panel"
               size="small"
               variant="invisible"
-              onClick={() => setSidebar(!sidebarOpen)}
+              onClick={toggleSidebar}
             />
           </div>
         </header>
@@ -1728,6 +1820,7 @@ function Diagram() {
               onPaneClick={() => select(null)}
               onSelectionStart={() => {
                 framing.current = true;
+                pushed.current = null; // The sidebar goes, but nothing may move under the frame.
                 select(null);
               }}
               onSelectionEnd={() => {
@@ -1822,8 +1915,8 @@ function Diagram() {
           <aside
             id="dbdialog-panel"
             className="panel"
-            style={{ width: sidebarWidth }}
-            hidden={!sidebarOpen}
+            style={sidebarWidth ? { width: sidebarWidth } : undefined}
+            hidden={!sidebarShown}
           >
             {/* biome-ignore lint/a11y/noStaticElementInteractions: a drag handle for the mouse; double-click puts the default width back */}
             <div
@@ -1831,7 +1924,7 @@ function Diagram() {
               data-tip={t('panel.resize')}
               onPointerDown={onSidebarResize}
               onDoubleClick={() => {
-                setSidebarWidth(SIDEBAR_DEFAULT);
+                setSidebarWidth(null);
                 try {
                   localStorage.removeItem(SIDEBAR_KEY);
                 } catch {
@@ -1839,33 +1932,7 @@ function Diagram() {
                 }
               }}
             />
-            {!viewing && (
-              <div className="panel-tabs">
-                <SegmentedControl
-                  aria-label={t('chat.title')}
-                  size="small"
-                  fullWidth
-                  onChange={(i) => setTab(i === 1 ? 'chat' : 'details')}
-                >
-                  <SegmentedControl.Button selected={tab === 'details'}>
-                    {t('chat.details')}
-                  </SegmentedControl.Button>
-                  <SegmentedControl.Button selected={tab === 'chat'}>
-                    {t('chat.title')}
-                  </SegmentedControl.Button>
-                </SegmentedControl>
-              </div>
-            )}
-            {tab === 'chat' && !viewing && (
-              <Chat
-                chat={chat}
-                spot={chatSpot}
-                onSend={threadActions.chat(chatSpot)}
-                onUnchoose={() => select(null)}
-                onNew={() => chat && threadActions.resolve(chat.id)}
-              />
-            )}
-            <div className="panel-scroll" hidden={tab === 'chat' && !viewing}>
+            <div className="panel-scroll">
               <ReadOnly value={viewing}>
                 {selectedTable ? (
                   <TablePanel
@@ -1891,7 +1958,12 @@ function Diagram() {
                     diagText={diagText}
                   />
                 ) : (
-                  <Overview schema={state.schema} diagText={diagText} onJump={onJump}>
+                  <Overview
+                    schema={state.schema}
+                    diagText={diagText}
+                    onJump={onJump}
+                    onClose={() => setKept(false)}
+                  >
                     {!viewing && (
                       <ThreadList
                         threads={threads}

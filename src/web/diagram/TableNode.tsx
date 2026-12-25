@@ -6,9 +6,11 @@ import {
   TrashIcon,
   XIcon,
 } from '@primer/octicons-react';
-import { Handle, type Node, type NodeProps, Position, useStoreApi } from '@xyflow/react';
+import { Handle, type Node, type NodeProps, Position, useStore, useStoreApi } from '@xyflow/react';
 import {
+  Fragment,
   type KeyboardEvent,
+  type MouseEvent,
   memo,
   type PointerEvent,
   useContext,
@@ -21,7 +23,7 @@ import { PinPlace } from '../comments/Pins';
 import { about, columnThing, keyThing, type Pin, tableThing } from '../comments/spots';
 import { t } from '../i18n';
 import { type ColumnValues, type DiagramActions, DiagramContext, type EditField } from './context';
-import { boxRows, listedKeys, toGrid } from './geometry';
+import { boxRows, listedKeys, nameParts, nameWidths, SMALL, toGrid } from './geometry';
 import { allowsNull, ColumnMarks, KeyMark, NullMark, OptionalNote } from './marks';
 import { alternateKeys, columnAlternateKeys, isDependent } from './notation';
 
@@ -50,6 +52,8 @@ export interface TableNodeData extends Record<string, unknown> {
   reach: Set<string> | null;
   /** While a key is being made: its kind and the columns picked, in order. */
   picking: { kind: 'unique' | 'index'; columns: string[] } | null;
+  /** The table is chosen, by itself. */
+  alone: boolean;
   /** The column whose details the sidebar shows. */
   chosen: string | null;
 }
@@ -108,6 +112,44 @@ export function CellInput(props: {
       onKeyDown={onKeyDown}
       onBlur={() => finish(v, 0)}
     />
+  );
+}
+
+/** A cell to write in: with a double click, or with one when what it is in is chosen already. */
+function fieldOf(chosen: boolean, edit: () => void) {
+  return {
+    onClick: (e: MouseEvent) => {
+      if (!chosen) return;
+      e.stopPropagation(); // Chosen again, it would open the sidebar.
+      if (!(e.target as HTMLElement).closest('input')) edit();
+    },
+    onDoubleClick: edit,
+  };
+}
+
+/**
+ * The name of a table over the whole box, when the diagram is so small that
+ * nothing else can be read: as large on the screen as elsewhere, if the box has
+ * the room, on up to three lines. `grow`: how many times smaller the diagram is.
+ */
+function BigName({ name, grow, edit }: { name: string; grow: number; edit: () => void }) {
+  // A character of half width takes 0.62 of the size of the font at most, a line 1.25.
+  const fits = nameWidths(name).map(
+    (w, i) => `min(${(92 / (w * 0.62)).toFixed(1)}cqw, ${(88 / ((i + 1) * 1.25)).toFixed(1)}cqh)`,
+  );
+  return (
+    // biome-ignore lint/a11y/noStaticElementInteractions: Enter on the chosen box does the same
+    <div className="tname" onDoubleClick={edit}>
+      <span style={{ fontSize: `min(${13 * grow}px, max(${fits.join(', ')}))` }}>
+        {nameParts(name).map((part, i) => (
+          // biome-ignore lint/suspicious/noArrayIndexKey: the parts of a name have no other identity
+          <Fragment key={i}>
+            {part}
+            {part.endsWith('_') && <wbr />}
+          </Fragment>
+        ))}
+      </span>
+    </div>
   );
 }
 
@@ -204,6 +246,8 @@ function Row(props: {
   const editing = data.editing?.column === c.name ? data.editing.field : null;
   const picked = data.picking ? data.picking.columns.indexOf(c.name) : -1;
   const checks = tbl.checks.filter((x) => x.columns.includes(c.name));
+  const field = (of: EditField) =>
+    fieldOf(data.chosen === c.name && !data.picking, () => act.edit(tbl.name, of, c.name));
   const classes = ['trow'];
   if (props.afterKey) classes.push('is-after-key');
   if (hl) classes.push('is-hl');
@@ -233,11 +277,7 @@ function Row(props: {
       {/* Where the lines of the column end: nothing to see or to press. */}
       <Handle type="source" position={Position.Left} id={`l:${c.name}`} className="thandle" />
       <Handle type="source" position={Position.Right} id={`r:${c.name}`} className="thandle" />
-      {/* biome-ignore lint/a11y/noStaticElementInteractions: a mouse shortcut; the "…" menu and Tab reach the same edit */}
-      <span
-        className={`cell cell-name${c.primaryKey ? ' is-pk' : ''}`}
-        onDoubleClick={() => act.edit(tbl.name, 'name', c.name)}
-      >
+      <span className={`cell cell-name is-field${c.primaryKey ? ' is-pk' : ''}`} {...field('name')}>
         {picked >= 0 && <span className="pick-no">{picked + 1}</span>}
         {cell('name', c.name, false)}
       </span>
@@ -251,20 +291,19 @@ function Row(props: {
           aks={props.aks}
         />
       </span>
-      {/* biome-ignore lint/a11y/noStaticElementInteractions: a mouse shortcut; the "…" menu and Tab reach the same edit */}
       <span
-        className="cell cell-comment"
+        className="cell cell-comment is-field"
+        data-hint={data.showComments ? t('draft.comment') : undefined}
         {...(data.showComments && c.comment && about(columnThing(tbl.name, c.name, 'comment')))}
         data-tip-overflow={editing === 'comment' ? undefined : (c.comment ?? undefined)}
-        onDoubleClick={() => act.edit(tbl.name, 'comment', c.name)}
+        {...field('comment')}
       >
         {editing === 'comment' ? cell('comment', c.comment, false) : data.showComments && c.comment}
       </span>
-      {/* biome-ignore lint/a11y/noStaticElementInteractions: a mouse shortcut; the "…" menu and Tab reach the same edit */}
       <span
-        className="cell cell-type"
+        className="cell cell-type is-field"
         {...about(columnThing(tbl.name, c.name, 'type'))}
-        onDoubleClick={() => act.edit(tbl.name, 'type', c.name)}
+        {...field('type')}
       >
         {cell('type', c.type, true)}
       </span>
@@ -430,6 +469,16 @@ export const TableNode = memo(function TableNode({ data, selected }: NodeProps<T
   if (data.width) classes.push('has-width');
   if (data.picking) classes.push('is-picking');
   const editing = data.editing?.column === null ? data.editing.field : null;
+  const field = (of: EditField) =>
+    fieldOf(data.alone && !data.chosen && !data.picking, () => act.edit(tbl.name, of));
+  // In steps, so that the boxes are not drawn again at every frame of a zoom. 0: large enough.
+  const grow = useStore((s) => {
+    const zoom = s.transform[2];
+    return zoom < SMALL ? Math.ceil(4 / zoom) / 4 : 0;
+  });
+  // What is being typed or picked stays, however small.
+  const small = grow > 0 && !data.editing && !data.draft && !data.picking;
+  if (small) classes.push('is-small');
 
   // While picking the columns of a new key: Enter makes it, Esc gives up.
   useEffect(() => {
@@ -523,8 +572,7 @@ export const TableNode = memo(function TableNode({ data, selected }: NodeProps<T
       <div className="thead">
         <div className="thead-title">
           <TableIcon size={14} className="thead-icon" />
-          {/* biome-ignore lint/a11y/noStaticElementInteractions: a mouse shortcut; the "…" menu and Tab reach the same edit */}
-          <span className="thead-name" onDoubleClick={() => act.edit(tbl.name, 'table-name')}>
+          <span className="thead-name is-field" {...field('table-name')}>
             {editing === 'table-name' ? (
               <CellInput
                 value={tbl.name}
@@ -563,11 +611,10 @@ export const TableNode = memo(function TableNode({ data, selected }: NodeProps<T
           </div>
         ) : (
           tbl.comment && (
-            // biome-ignore lint/a11y/noStaticElementInteractions: a mouse shortcut; the "…" menu and Tab reach the same edit
             <div
-              className="thead-comment"
+              className="thead-comment is-field"
               {...about(tableThing(tbl.name, 'comment'))}
-              onDoubleClick={() => act.edit(tbl.name, 'table-comment')}
+              {...field('table-comment')}
             >
               {tbl.comment}
             </div>
@@ -595,6 +642,9 @@ export const TableNode = memo(function TableNode({ data, selected }: NodeProps<T
         onPointerDown={onResize}
         onDoubleClick={() => act.setWidth(tbl.name, null)}
       />
+      {small && (
+        <BigName name={tbl.name} grow={grow} edit={() => act.edit(tbl.name, 'table-name')} />
+      )}
     </div>
   );
 });

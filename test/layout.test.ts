@@ -3,7 +3,7 @@ import { parseSchema } from '../src/core/parser';
 import { toView, type ViewTable } from '../src/core/view';
 import { fkKey } from '../src/web/diagram/colors';
 import { cycleClosers, elkLayout, routeKey } from '../src/web/diagram/elkLayout';
-import { nodeSize, rowCenter } from '../src/web/diagram/geometry';
+import { nameParts, nameWidths, nodeSize, rowCenter } from '../src/web/diagram/geometry';
 import { valueFlow } from '../src/web/valueFlow';
 import { fixture } from './helpers';
 
@@ -13,6 +13,23 @@ const view = (name: string) => toView(parseSchema(fixture(name)), name, 1).table
 const estimate = (t: ViewTable) => ({
   ...nodeSize(t, true),
   rows: Object.fromEntries(t.columns.map((c) => [c.name, rowCenter(t, c.name)])),
+});
+
+describe('the name of a table, large over its box', () => {
+  it('breaks after "_" and between CJK characters, never elsewhere', () => {
+    expect(nameParts('purchase_delivery_addresses')).toEqual([
+      'purchase_',
+      'delivery_',
+      'addresses',
+    ]);
+    expect(nameParts('t_作品')).toEqual(['t_', '作', '品']);
+    expect(nameParts('__a')).toEqual(['__', 'a']);
+  });
+  it('is as narrow as its longest part on enough lines', () => {
+    expect(nameWidths('purchase_delivery_addresses')).toEqual([27, 18, 9]);
+    expect(nameWidths('loans')).toEqual([5, 5, 5]);
+    expect(nameWidths('作品一覧')).toEqual([8, 4, 4]);
+  });
 });
 
 describe('the automatic layout (ELK)', () => {

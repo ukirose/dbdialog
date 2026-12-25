@@ -18,6 +18,8 @@ export const toGrid = (n: number) => Math.round(n / GRID) * GRID;
 /** The nearest dot of the background: they are two steps apart, the first one step from 0. */
 export const toDot = (n: number) => 2 * toGrid((n - GRID) / 2) + GRID;
 const KEY_H = 23;
+/** Smaller than this, the rows of a box cannot be read: it shows only its name. */
+export const SMALL = 0.5;
 
 /**
  * The rows of a box, top to bottom: the primary key columns in the order of
@@ -74,6 +76,28 @@ function width(s: string): number {
   let w = 0;
   for (const ch of s) w += (ch.codePointAt(0) ?? 0) > 0x2e80 ? 2 : 1;
   return w;
+}
+
+/** The parts of a name that stay on one line: it breaks after "_", and between CJK characters. */
+export const nameParts = (name: string): string[] =>
+  name.match(/[\u2e80-\uffff]|[^_\u2e80-\uffff]*_+|[^_\u2e80-\uffff]+/g) ?? [];
+
+/** The least width of a name on one line, on two and on three (half-width units). */
+export function nameWidths(name: string): number[] {
+  const parts = nameParts(name).map(width);
+  const linesAt = (most: number) => {
+    let [lines, w] = [1, 0];
+    for (const p of parts) {
+      if (w > 0 && w + p > most) [lines, w] = [lines + 1, 0];
+      w += p;
+    }
+    return lines;
+  };
+  return [1, 2, 3].map((lines) => {
+    let w = Math.max(...parts, 1);
+    while (linesAt(w) > lines) w++;
+    return w;
+  });
 }
 
 /** Vertical center of a column's row, from the top of its box. */

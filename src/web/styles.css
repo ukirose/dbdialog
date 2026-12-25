@@ -88,23 +88,11 @@ body {
   border-radius: var(--borderRadius-medium);
 }
 
-.appbar-meta,
-.sync {
-  color: var(--fgColor-muted);
-  font-size: 12px;
-}
-
-.sync {
+.offline {
   display: inline-flex;
   align-items: center;
-}
-
-.sync.is-open .sync-dot {
-  color: var(--fgColor-success);
-}
-
-.sync.is-closed .sync-dot {
   color: var(--fgColor-danger);
+  font-size: 12px;
 }
 
 .spacer {
@@ -124,7 +112,49 @@ body {
   --button-invisible-iconColor-hover: var(--fgColor-danger);
 }
 
+/* A count in the top bar: only its number where room is short. */
+.when-narrow {
+  display: none;
+}
+
+/* On one line beside a conversation too, also with both counts. */
+@media (max-width: 760px) {
+  .when-wide {
+    display: none;
+  }
+
+  .when-narrow {
+    display: inline;
+  }
+
+  .appbar {
+    column-gap: var(--base-size-8);
+  }
+
+  .appbar-actions {
+    column-gap: var(--base-size-4);
+  }
+
+  .appbar-brand {
+    font-size: 0;
+    gap: 0;
+  }
+
+  .appbar .search {
+    flex-basis: 72px;
+    margin-left: 0;
+  }
+
+  .appbar .search-key {
+    display: none;
+  }
+}
+
 /* ---------- Search ---------- */
+
+.search input {
+  text-overflow: ellipsis;
+}
 
 .search {
   position: relative;
@@ -218,6 +248,8 @@ body {
   /* Its sticky header stays under the menus and cards of the page. */
   isolation: isolate;
   flex: none;
+  /* Half of a narrow window at most: the rest is for the diagram. */
+  width: min(380px, 50vw);
   max-width: 70vw;
   overflow: hidden;
   background: var(--bgColor-default);
@@ -227,12 +259,6 @@ body {
 .panel:not([hidden]) {
   display: flex;
   flex-direction: column;
-}
-
-.panel-tabs {
-  flex: none;
-  padding: 8px 16px;
-  border-bottom: var(--borderWidth-thin) solid var(--borderColor-default);
 }
 
 .banner {
@@ -313,6 +339,20 @@ body {
   box-shadow: var(--shadow-floating-small);
 }
 
+/* Beside the open sidebar of a narrow window: on one line, with less in it. */
+@container (max-width: 420px) {
+  .canvas-toolbar .fit [data-component="text"] {
+    position: absolute;
+    width: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .canvas-toolbar .zoom-level {
+    display: none;
+  }
+}
+
 .canvas-toolbar-sep {
   width: 1px;
   height: 20px;
@@ -323,20 +363,6 @@ body {
 .canvas-toolbar .zoom-level {
   min-width: 52px;
   font-variant-numeric: tabular-nums;
-}
-
-/* A switch of the bar itself (Descriptions); the notation segments keep Primer's look. */
-.canvas-toolbar > button[aria-pressed="true"] {
-  --button-default-fgColor-rest: var(--fgColor-accent);
-  --button-invisible-iconColor-rest: var(--fgColor-accent);
-  --button-invisible-iconColor-hover: var(--fgColor-accent);
-  background: var(--bgColor-accent-muted);
-}
-
-.canvas-toolbar-label {
-  padding: 0 6px 0 2px;
-  color: var(--fgColor-muted);
-  font-size: 12px;
 }
 
 .empty {
@@ -591,6 +617,50 @@ body {
 .cell-comment:has(.cell-input) {
   max-width: none;
   overflow: visible;
+}
+
+/* A cell to write in. It is framed as a field under the pointer, and in the
+   chosen row, where one more click writes. */
+.is-field {
+  position: relative;
+}
+
+.trow.is-chosen .is-field {
+  --field-line: var(--borderColor-accent-muted);
+}
+
+.is-field:hover {
+  --field-line: var(--borderColor-accent-emphasis);
+}
+
+.canvas:not(.is-view, .is-connecting) .tnode:not(.is-picking) .is-field:not(:has(.cell-input)) {
+  cursor: text;
+}
+
+.canvas:not(.is-view, .is-connecting)
+  .tnode:not(.is-picking)
+  .is-field:not(:has(.cell-input))::after {
+  position: absolute;
+  inset: var(--field-inset, 2px 0 2px 4px);
+  border: var(--borderWidth-thin) solid var(--field-line, transparent);
+  border-radius: var(--borderRadius-small);
+  pointer-events: none;
+  content: "";
+}
+
+:is(.thead-name, .thead-comment).is-field {
+  --field-inset: -1px -4px;
+}
+
+/* No description yet: what the empty field is for. It never widens the box. */
+.canvas:not(.is-view, .is-connecting)
+  .trow:not(.is-picking):is(:hover, .is-chosen)
+  .cell-comment:empty::before {
+  position: absolute;
+  left: 8px;
+  color: var(--fgColor-muted);
+  opacity: 0.7;
+  content: attr(data-hint);
 }
 
 .cell-type {
@@ -1100,8 +1170,8 @@ body {
   white-space: nowrap;
 }
 
-.panel-header > :last-child:not(.panel-meta):not(.panel-title) {
-  margin-left: auto;
+.panel-title:not(:has(+ .panel-meta)) {
+  margin-right: auto;
 }
 
 .section {
@@ -1493,6 +1563,7 @@ body {
 }
 
 .help-body {
+  outline: none;
   max-height: 72vh;
   padding: 12px 16px 16px;
   overflow: auto;
@@ -1549,44 +1620,6 @@ body {
    a box does not grow while the frame is drawn. */
 .canvas:is(.has-group, :has(.react-flow__selection)) :is(.tadd, .tkey-add) {
   display: none;
-}
-
-.chat {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  min-height: 0;
-}
-
-.chat-log {
-  flex: 1;
-  min-height: 0;
-  padding: 16px;
-  overflow-y: auto;
-}
-
-.chat-write {
-  flex: none;
-  padding: 12px 16px;
-  border-top: var(--borderWidth-thin) solid var(--borderColor-default);
-}
-
-.chat-about {
-  color: var(--fgColor-muted);
-  font-size: 11px;
-}
-
-.chat-chosen {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 8px;
-  padding-left: 8px;
-  color: var(--fgColor-accent);
-  font-size: 12px;
-  overflow-wrap: anywhere;
-  background: var(--bgColor-accent-muted);
-  border-radius: var(--borderRadius-medium);
 }
 
 /* An outline while it is open, solid once the agent has answered. */
@@ -1672,6 +1705,34 @@ body {
 
 .loose-pin.is-place .pin-place {
   transform-origin: left bottom;
+}
+
+/* The diagram is so small that only the name can be read (TableNode.tsx). The
+   rest keeps its place, for the lines, and so do the pins. */
+.tnode.is-small > :not(.tname),
+.tnode.is-small :is(.thead-menu, .row-menu) {
+  visibility: hidden;
+}
+
+.tnode.is-small .pin {
+  visibility: visible;
+}
+
+.tnode.is-small :is(.thead-title, .tkey) > .pin-place {
+  position: relative;
+  z-index: 1;
+}
+
+.tname {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  container-type: size;
+  font-weight: var(--base-text-weight-semibold);
+  line-height: 1.25;
+  text-align: center;
+  white-space: normal;
 }
 
 .appbar button[aria-pressed="true"] {
