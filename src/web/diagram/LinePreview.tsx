@@ -52,7 +52,7 @@ function endAt(el: Element | null, from: JoinEnd, schema: ViewSchema): JoinEnd |
  */
 function dropSecondClick() {
   const drop = (e: MouseEvent) => {
-    if (e.detail < 2) return;
+    if (e.detail < 2 || !(e.target as Element).closest('.react-flow')) return;
     e.preventDefault();
     e.stopPropagation();
   };

@@ -475,6 +475,14 @@ test('a double click on the other end of a foreign key makes the key only', asyn
   await expect(node(page, 'loan_files').locator('.tnode')).toHaveClass(/is-selected/);
   await page.keyboard.press('Control+z');
   await expect.poll(read).toBe(before);
+  // A button beside the diagram takes every click, however quick.
+  await linkFrom(page, 'loan_files', 'loan_id');
+  const zoom = async () => Number.parseInt(await page.locator('.zoom-level').innerText(), 10);
+  const was = await zoom();
+  await page.getByRole('button', { name: 'Zoom out' }).click({ clickCount: 3, delay: 80 });
+  await expect.poll(zoom).toBeLessThan(was / 1.5);
+  await page.keyboard.press('Shift+1');
+  await still(page);
   // The next double click is one again.
   await rowOf(page, 'members', 'name').locator('.cell-name').dblclick();
   await expect(page.locator('.cell-input')).toHaveCount(1);
