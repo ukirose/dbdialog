@@ -90,6 +90,7 @@ import {
   autoLayout,
   boxBeside,
   boxRows,
+  DOT,
   GRID,
   nodeSize,
   placeNew,
@@ -1884,7 +1885,12 @@ function Diagram() {
               minZoom={0.1}
               maxZoom={2}
             >
-              <Background variant={BackgroundVariant.Dots} gap={GRID * 2} size={1.2} />
+              <Background
+                variant={BackgroundVariant.Dots}
+                gap={GRID}
+                offset={GRID / 2 + DOT / 2}
+                size={DOT}
+              />
               <OverviewMap />
               {linking && !linking.clicked && (
                 <LinePreview

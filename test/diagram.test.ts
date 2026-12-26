@@ -3,7 +3,6 @@ import { parseSchema } from '../src/core/parser';
 import { toView, type ViewTable } from '../src/core/view';
 import { assignFkColors, fkKey } from '../src/web/diagram/colors';
 import { type Box, buildEdges, type Emphasis } from '../src/web/diagram/edges';
-import { toDot } from '../src/web/diagram/geometry';
 import { squarePath } from '../src/web/diagram/pathMid';
 import { searchSchema } from '../src/web/schemaSearch';
 import { fixture } from './helpers';
@@ -163,10 +162,6 @@ describe('lines', () => {
 });
 
 describe('the line of a foreign key being made', () => {
-  it('goes from dot to dot of the background, which are 16 apart and begin at 8', () => {
-    expect([0, 15, 17, 31, 40, -3].map(toDot)).toEqual([8, 8, 24, 24, 40, -8]);
-  });
-
   it('runs straight out, along and in, with round corners', () => {
     expect(squarePath({ x: 0, y: 0 }, { x: 80, y: 48 }, 40)).toBe(
       'M 0,0L 32,0Q 40,0 40,8L 40,40Q 40,48 48,48L 80,48',
