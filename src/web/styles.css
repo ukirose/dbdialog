@@ -45,7 +45,8 @@ body {
 }
 
 /* ---------- Top bar ----------
-   One line; in a narrow window the buttons go to a second one, together. */
+   One line, on which the search and the name of the file give way. Only in a
+   very narrow window the buttons go to a second one, together. */
 
 .appbar {
   display: flex;
@@ -117,8 +118,7 @@ body {
   display: none;
 }
 
-/* On one line beside a conversation too, also with both counts. */
-@media (max-width: 760px) {
+@media (max-width: 1080px) {
   .when-wide {
     display: none;
   }
@@ -126,7 +126,29 @@ body {
   .when-narrow {
     display: inline;
   }
+}
 
+@media (min-width: 680px) {
+  /* That the connection is gone may take a second line. */
+  .appbar:not(:has(.offline)) {
+    flex-wrap: nowrap;
+  }
+
+  .appbar > :not(.search, .appbar-file) {
+    flex: none;
+  }
+
+  .appbar .search {
+    min-width: 72px;
+  }
+
+  .appbar-file {
+    min-width: 6ch;
+  }
+}
+
+/* Beside a conversation: with less in it. */
+@media (max-width: 900px) {
   .appbar {
     column-gap: var(--base-size-8);
   }
@@ -631,7 +653,8 @@ body {
   --field-line: var(--borderColor-accent-muted);
 }
 
-.is-field:hover {
+.is-field:hover,
+.trow.is-chosen .is-field:hover {
   --field-line: var(--borderColor-accent-emphasis);
 }
 

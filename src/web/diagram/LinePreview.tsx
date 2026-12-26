@@ -46,6 +46,29 @@ function endAt(el: Element | null, from: JoinEnd, schema: ViewSchema): JoinEnd |
   return { table: table.name, column: table.columns.find((c) => c.name === column)?.name ?? null };
 }
 
+/**
+ * The rest of a double click that ended a line is not for what is under it: it
+ * would write in the box there.
+ */
+function dropSecondClick() {
+  const drop = (e: MouseEvent) => {
+    if (e.detail < 2) return;
+    e.preventDefault();
+    e.stopPropagation();
+  };
+  const stop = () => {
+    window.removeEventListener('click', drop, true);
+    window.removeEventListener('dblclick', drop, true);
+    window.removeEventListener('mousedown', press, true);
+  };
+  const press = (e: MouseEvent) => {
+    if (e.detail < 2) stop(); // Another click.
+  };
+  window.addEventListener('click', drop, true);
+  window.addEventListener('dblclick', drop, true);
+  window.addEventListener('mousedown', press, true);
+}
+
 export function LinePreview(props: {
   schema: ViewSchema;
   notation: Notation;
@@ -91,7 +114,10 @@ export function LinePreview(props: {
       }
       // The end of a drag that moved the view is no choice. (`detail` is 0 for a key.)
       const far = pressed ? Math.hypot(e.clientX - pressed.x, e.clientY - pressed.y) : 0;
-      if (e.detail === 0 || far < GRID) latest.current.onEnd(end(el), e.altKey);
+      if (e.detail === 0 || far < GRID) {
+        dropSecondClick();
+        latest.current.onEnd(end(el), e.altKey);
+      }
     };
     lookAgain(false);
     window.addEventListener('pointerdown', press, true);

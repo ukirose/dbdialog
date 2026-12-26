@@ -32,6 +32,7 @@ import {
   SelectionMode,
   useNodesState,
   useReactFlow,
+  useReactFlowStoreApi,
   type Viewport,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
@@ -325,6 +326,7 @@ function Diagram() {
   }, []);
   const [nodes, setNodes, onNodesChange] = useNodesState<AnyNode>([]);
   const flow = useReactFlow<AnyNode, FkEdgeType>();
+  const { selectionStore } = useReactFlowStoreApi();
   const fitted = useRef(false);
   const [ready, setReady] = useState(false);
   /** A schema opened with no saved layout gets the automatic layout once. */
@@ -1318,6 +1320,24 @@ function Diagram() {
     },
     [chooseLine],
   );
+  /**
+   * Selects what the frame is over at its first move. React Flow clears the
+   * selection then, but leaves out a box that was selected before, or that was
+   * all the last frame had.
+   */
+  const selectFramed = () => {
+    const frame = selectionStore.getState().userSelectionRect;
+    if (!frame) return;
+    const { x, y, zoom } = flow.getViewport();
+    const under = flow.getIntersectingNodes({
+      x: (frame.x - x) / zoom,
+      y: (frame.y - y) / zoom,
+      width: frame.width / zoom,
+      height: frame.height / zoom,
+    });
+    const names = new Set(under.map((n) => n.id));
+    setNodes((prev) => prev.map((n) => ({ ...n, selected: names.has(n.id) })));
+  };
   const dragged = useRef<Places>({});
   const onDragStart = (moving: AnyNode[]) => {
     dragged.current = placesOf(moving.filter((n) => n.type === 'table').map((n) => n.id));
@@ -1822,6 +1842,7 @@ function Diagram() {
                 framing.current = true;
                 pushed.current = null; // The sidebar goes, but nothing may move under the frame.
                 select(null);
+                queueMicrotask(selectFramed);
               }}
               onSelectionEnd={() => {
                 // The last move of the frame is still on its way to the boxes.
