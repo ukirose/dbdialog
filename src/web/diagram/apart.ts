@@ -52,3 +52,27 @@ export function shiftToFree(moved: Box[], others: Box[]): Position {
   }
   return best;
 }
+
+const overlap = (a: Box, b: Box) =>
+  a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+
+/**
+ * Where boxes have to go so that none overlaps: right or down, whichever is
+ * less. The first of the list stay; the others make room for them. Boxes that
+ * are only close to each other are left alone.
+ */
+export function makeRoom<T extends Box>(boxes: T[]): T[] {
+  const settled: T[] = [];
+  const moved: T[] = [];
+  for (const box of boxes) {
+    let b = box;
+    for (let a = settled.find((s) => overlap(s, b)); a; a = settled.find((s) => overlap(s, b))) {
+      const right = Math.ceil((a.x + a.width + SPACE - b.x) / GRID) * GRID;
+      const down = Math.ceil((a.y + a.height + SPACE - b.y) / GRID) * GRID;
+      b = right < down ? { ...b, x: b.x + right } : { ...b, y: b.y + down };
+    }
+    if (b !== box) moved.push(b);
+    settled.push(b);
+  }
+  return moved;
+}

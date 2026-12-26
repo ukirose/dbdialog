@@ -73,7 +73,7 @@ import {
 } from './comments/spots';
 import { TalkCard, type ThreadActions, ThreadList } from './comments/Threads';
 import { elementsOf, mark, markQuotes } from './comments/targets';
-import { runsInto, shiftToFree } from './diagram/apart';
+import { makeRoom, runsInto, shiftToFree } from './diagram/apart';
 import { CanvasToolbar } from './diagram/CanvasToolbar';
 import { assignFkColors, fkKey, fkMuted } from './diagram/colors';
 import { type DiagramActions, DiagramContext, type EditField } from './diagram/context';
@@ -206,6 +206,15 @@ const KEY_HIGHLIGHT: Record<string, string> = {
 };
 const INTEGER = /^(tiny|small|medium|big)?int(eger)?\b/i;
 
+/** The size of a box without the buttons it has while selected. Nothing is painted in between. */
+function restingSize(el: HTMLElement): { width: number; height: number } {
+  const selected = el.classList.contains('is-selected');
+  if (selected) el.classList.add('is-resting');
+  const size = { width: el.offsetWidth, height: el.offsetHeight };
+  if (selected) el.classList.remove('is-resting');
+  return size;
+}
+
 /**
  * A box as the page draws it while it is not selected (its rows included), or
  * an estimate when it is not drawn.
@@ -220,11 +229,7 @@ function measure(tbl: ViewTable, showComments: boolean): Measured {
       // offsetTop counts from inside the 1px border; positions count from outside it.
       rows[r.dataset.column ?? ''] = 1 + r.offsetTop + r.offsetHeight / 2;
     }
-    // Without the buttons of a selected box. Nothing is painted in between.
-    el.classList.add('is-resting');
-    const size = { width: el.offsetWidth, height: el.offsetHeight };
-    el.classList.remove('is-resting');
-    return { ...size, rows };
+    return { ...restingSize(el), rows };
   }
   const size = nodeSize(tbl, showComments);
   return {
@@ -1351,17 +1356,61 @@ function Diagram() {
   const onDragStart = (moving: AnyNode[]) => {
     dragged.current = placesOf(moving.filter((n) => n.type === 'table').map((n) => n.id));
   };
-  /** The named boxes as they are when not selected, and the others. */
-  const restingBoxes = (names: string[]) => {
-    const all = tables.flatMap((x) => {
-      const at = flow.getNode(x.name)?.position;
-      return at ? [{ ...measure(x, showComments), ...at, name: x.name }] : [];
+  /** Every box on the page, as it is when not selected. */
+  const restingBoxes = () => {
+    const drawn = canvas.current?.querySelectorAll<HTMLElement>('.react-flow__node-table') ?? [];
+    return [...drawn].flatMap((el) => {
+      const name = el.dataset.id ?? '';
+      const at = flow.getNode(name)?.position;
+      const box = el.querySelector<HTMLElement>('.tnode');
+      return at && box ? [{ name, x: at.x, y: at.y, ...restingSize(box) }] : [];
     });
+  };
+  /** The named boxes, and the others. */
+  const parted = (names: string[]) => {
+    const all = restingBoxes();
     return [
       all.filter((b) => names.includes(b.name)),
       all.filter((b) => !names.includes(b.name)),
     ] as const;
   };
+
+  // A box that grew pushes the others away: a column was added, or the box or
+  // its text got wider. Not while something is typed or tried out in one.
+  const sizes = useRef<Map<string, { width: number; height: number }> | null>(null);
+  const settled =
+    ready &&
+    !editing &&
+    !colDraft &&
+    !picking &&
+    !linking &&
+    nodes.every((n) => !n.dragging && n.measured?.width !== undefined);
+  const outlines = settled ? JSON.stringify(boxes) : null;
+  const giveRoom = () => {
+    const was = sizes.current;
+    const all = restingBoxes();
+    sizes.current = new Map(all.map((b) => [b.name, b]));
+    // Those that grew stay; a new one looks for its place last.
+    const rank = (b: (typeof all)[number]) => {
+      const old = was?.get(b.name);
+      if (!old) return was ? 2 : 1;
+      return b.width > old.width || b.height > old.height ? 0 : 1;
+    };
+    const moved = makeRoom(all.sort((a, b) => rank(a) - rank(b) || a.y - b.y || a.x - b.x));
+    if (moved.length === 0) return;
+    const to = Object.fromEntries(moved.map((b) => [b.name, { x: b.x, y: b.y }]));
+    setNodes((prev) => prev.map((n) => ({ ...n, position: to[n.id] ?? n.position })));
+    if (!viewing) saveLayout(to);
+  };
+  const latestGiveRoom = useRef(giveRoom);
+  latestGiveRoom.current = giveRoom;
+  useEffect(() => {
+    if (!outlines) return;
+    // The boxes are drawn a moment after the state they show, such as a field that is gone.
+    const id = setTimeout(() => latestGiveRoom.current(), 60);
+    return () => clearTimeout(id);
+  }, [outlines]);
+
   /** Boxes let go on others go to the nearest free place. */
   const onDragStop = (moved: AnyNode[]) => {
     const places = dragged.current;
@@ -1370,7 +1419,7 @@ function Diagram() {
       return from && (from.x !== n.position.x || from.y !== n.position.y);
     });
     if (moving.length === 0) return;
-    const by = shiftToFree(...restingBoxes(moving.map((n) => n.id)));
+    const by = shiftToFree(...parted(moving.map((n) => n.id)));
     const to = Object.fromEntries(
       moving.map((n) => [n.id, { x: n.position.x + by.x, y: n.position.y + by.y }]),
     );
@@ -1388,7 +1437,7 @@ function Diagram() {
   /** Moves boxes by steps of the grid. Steps close together are taken back at once. */
   const nudge = (names: string[], dx: number, dy: number) => {
     const move = (p: Position) => ({ x: p.x + dx * GRID, y: p.y + dy * GRID });
-    const [now, others] = restingBoxes(names);
+    const [now, others] = parted(names);
     if (runsInto(now, { x: dx * GRID, y: dy * GRID }, others)) return;
     const last = nudged.current;
     const key = names.join('\0');
