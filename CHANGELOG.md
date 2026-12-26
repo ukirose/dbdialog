@@ -6,6 +6,7 @@
 - A box let go on another one goes to the nearest free place, and one moved with the keys stops beside it.
 - A box that grows, because of a new column or a wider box, pushes the others away. So does one that overlaps another in a saved layout.
 - A new table appears where it was written, not at the right of the diagram.
+- While a box is moved, it does not show its buttons, so its real size can be seen.
 
 ## 0.2.0
 

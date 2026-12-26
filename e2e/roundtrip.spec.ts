@@ -1359,8 +1359,10 @@ test('a box let go on another goes beside it, and the keys stop there', async ({
   await page.mouse.move(x, y);
   await page.mouse.down();
   await page.mouse.move(x2, y2, { steps: 5 });
-  // On the way it goes over the other box.
+  // On the way it goes over the other box, as large as it will be there.
   expect(await apart()).toBeLessThan(0);
+  const { w, h } = await at('tenants');
+  expect([w, h]).toEqual([from.w, from.h]);
   await page.mouse.up();
   await expect.poll(apart).toBeGreaterThanOrEqual(8);
   expect(await apart()).toBeLessThan(16);
@@ -1379,6 +1381,18 @@ test('a box let go on another goes beside it, and the keys stop there', async ({
   await page.keyboard.press('Control+z');
   await page.keyboard.press('Control+z');
   await expect.poll(() => at('tenants')).toEqual(from);
+
+  // A selected box has its buttons, but not while it is moved.
+  const add = node(page, 'tenants').getByRole('button', { name: 'Add column' });
+  await node(page, 'tenants').locator('.thead-name').click();
+  await expect(add).toBeVisible();
+  const [x3, y3] = await middle(node(page, 'tenants').locator('.thead-name'));
+  await page.mouse.move(x3, y3);
+  await page.mouse.down();
+  await page.mouse.move(x3 - 30, y3 - 30, { steps: 3 });
+  await expect(add).toBeHidden();
+  await page.mouse.up();
+  await expect(add).toBeVisible();
 });
 
 test('a box that grows pushes the others away, but not while a column is being written', async ({
