@@ -40,6 +40,8 @@ try {
   await fk.click();
   // The whole schema fits at about 40%, too small to read at the README's
   // width: two steps closer keep purchases and the tables around it.
+  await page.getByRole('button', { name: 'Fit view' }).click();
+  await page.waitForTimeout(500);
   for (let i = 0; i < 2; i++) {
     await page.getByRole('button', { name: 'Zoom in' }).click();
     await page.waitForTimeout(250);

@@ -1,6 +1,6 @@
 {
   "name": "@ukirose/dbdialog",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Design a MySQL schema in dialogue with your coding agent: one schema.sql, edited as text by the agent and as a live ER diagram by you. Only what changed is rewritten.",
   "license": "MIT",
   "author": "ukirose",
