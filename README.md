@@ -18,7 +18,7 @@ npx @ukirose/dbdialog schema.sql
 
 ## Status and requirements
 
-DBdialog 0.1.0 is an early release. What it reads and writes is tested against MySQL 8.0 (see [Testing](#testing)), but its HTTP API and the layout file may still change.
+DBdialog is an early release (0.x); [CHANGELOG.md](CHANGELOG.md) says what changed. What it reads and writes is tested against MySQL 8.0 (see [Testing](#testing)), but its HTTP API and the layout file may still change.
 
 - Node.js 22 or later
 - MySQL 8.0 DDL; other databases are not supported
