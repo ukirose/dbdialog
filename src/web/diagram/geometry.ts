@@ -15,8 +15,8 @@ export const ROW_H = 24;
  */
 export const GRID = 8;
 export const toGrid = (n: number) => Math.round(n / GRID) * GRID;
-/** The nearest dot of the background: they are two steps apart, the first one step from 0. */
-export const toDot = (n: number) => 2 * toGrid((n - GRID) / 2) + GRID;
+/** The size of a dot of the background. There is one on every step of the grid. */
+export const DOT = 1;
 const KEY_H = 23;
 /** Smaller than this, the rows of a box cannot be read: it shows only its name. */
 export const SMALL = 0.5;

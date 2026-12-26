@@ -12,7 +12,7 @@ import type { NewReference } from '../newColumn';
 import { isKey, type Join, type JoinEnd, whyShort } from '../possible';
 import { fkColor } from './colors';
 import { DASHED } from './edges';
-import { GRID, ROW_H, toDot } from './geometry';
+import { GRID, ROW_H, toGrid } from './geometry';
 import { markerId } from './Markers';
 import { squarePath } from './pathMid';
 
@@ -230,7 +230,7 @@ function pathTo(
 
   const other = el?.closest('.react-flow__node-table');
   const near = p.x > (box.left + box.right) / 2 ? 1 : -1;
-  let [dir, to, around] = [near, { x: toDot(p.x), y: toDot(p.y) }, false];
+  let [dir, to, around] = [near, { x: toGrid(p.x), y: toGrid(p.y) }, false];
   if (other === own && !el?.closest('.trow, .thead')) {
     // Still on the button that began it.
     to = { x: (near > 0 ? box.right : box.left) + 2 * OUT * near, y };
@@ -247,5 +247,5 @@ function pathTo(
   const start = { x: dir > 0 ? box.right : box.left, y };
   const ahead = (to.x - start.x) * dir;
   const out = around ? Math.max(ahead, 0) + OUT : Math.max(ahead / 2, OUT);
-  return squarePath(start, to, toDot(start.x + out * dir));
+  return squarePath(start, to, toGrid(start.x + out * dir));
 }

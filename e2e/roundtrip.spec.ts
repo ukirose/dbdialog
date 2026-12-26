@@ -205,7 +205,7 @@ test('while a foreign key is made, the diagram shows what a click will write', a
     Number(m[2]),
   ]);
   const [x, y] = points.at(-1) as [number, number];
-  expect([x % 16, y % 16].map(Math.abs)).toEqual([8, 8]);
+  expect([x % 8, y % 8].map(Math.abs)).toEqual([0, 0]);
   await expect(chosen).toHaveCount(0);
 
   // Over a column it can end at: the foreign key itself, as it will be.
@@ -1304,6 +1304,23 @@ test('boxes move on a grid, and rows brought to one height are joined by a strai
       (els as HTMLElement[]).map((el) => (1 + el.offsetTop + el.offsetHeight / 2) % 8),
     );
   expect(new Set(middles)).toEqual(new Set([0]));
+  // The background has a dot on every step of it, at the corners of the boxes too.
+  const [step, ...corner] = await page.locator('.react-flow__background').evaluate((svg) => {
+    const pattern = svg.querySelector('pattern') as SVGPatternElement;
+    const dot = svg.querySelector('circle') as SVGCircleElement;
+    const shift = pattern.patternTransform.baseVal.getItem(0).matrix;
+    const view = new DOMMatrix(
+      (document.querySelector('.react-flow__viewport') as HTMLElement).style.transform,
+    );
+    const at = (a: SVGAnimatedLength) => a.baseVal.value;
+    return [
+      at(pattern.width) / view.a,
+      (at(pattern.x) + shift.e + at(dot.cx) - view.e) / view.a,
+      (at(pattern.y) + shift.f + at(dot.cy) - view.f) / view.a,
+    ];
+  });
+  expect(step).toBeCloseTo(8);
+  for (const at of corner) expect(at / 8).toBeCloseTo(Math.round(at / 8));
   const height = async (name: string, column: string) =>
     (await middle(node(page, name).locator(`.trow[data-column="${column}"]`)))[1];
   // Off by a pixel or two, as by hand.

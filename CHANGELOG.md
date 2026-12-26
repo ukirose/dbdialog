@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- The background has a dot on every step of the grid that boxes move on. It had one on every second step, beside the corners of the boxes.
+
 ## 0.2.0
 
 DBdialog is now made to be used beside a conversation with your agent, in a window about 680px wide, and you can comment to the agent on the diagram.
