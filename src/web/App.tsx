@@ -1426,11 +1426,10 @@ function Diagram() {
       moving.map((n) => [n.id, { x: n.position.x + by.x, y: n.position.y + by.y }]),
     );
     setNodes((prev) => prev.map((n) => ({ ...n, position: to[n.id] ?? n.position })));
-    // Back where they were: nothing to undo.
-    if (moving.every((n) => to[n.id]?.x === places[n.id]?.x && to[n.id]?.y === places[n.id]?.y))
-      return;
-    done({ kind: 'layout', places });
     saveLayout(to);
+    // Back where they were: nothing to undo.
+    if (moving.some((n) => to[n.id]?.x !== places[n.id]?.x || to[n.id]?.y !== places[n.id]?.y))
+      done({ kind: 'layout', places });
   };
 
   const selectedTable = tables.find((x) => x.name === selected) ?? null;
