@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isFree, runsInto, shiftToFree } from '../src/web/diagram/apart';
+import { isFree, makeRoom, runsInto, shiftToFree } from '../src/web/diagram/apart';
 import type { Box } from '../src/web/diagram/edges';
 
 const box = (x: number, y: number, width = 100, height = 60): Box => ({ x, y, width, height });
@@ -56,5 +56,20 @@ describe('a box moved by the keys', () => {
       expect(runsInto([box(x, 0)], right, others)).toBe(true);
       expect(runsInto([box(x, 0)], left, others)).toBe(false);
     }
+  });
+});
+
+describe('a box that grew', () => {
+  it('pushes the one below down, and that one the next', () => {
+    const [grown, below, next, far] = [box(0, 0, 100, 90), box(0, 72), box(0, 144), box(0, 400)];
+    expect(makeRoom([grown, below, next, far])).toEqual([box(0, 104), box(0, 176)]);
+  });
+
+  it('pushes the one beside it to the right', () => {
+    expect(makeRoom([box(0, 0, 140), box(112, 0)])).toEqual([box(152, 0)]);
+  });
+
+  it('leaves alone what is only close', () => {
+    expect(makeRoom([box(0, 0), box(100, 0), box(0, 61)])).toEqual([]);
   });
 });

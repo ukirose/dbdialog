@@ -37,6 +37,7 @@ import {
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import { type PointerEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import type { ColumnSpec, Op } from '../core/ops';
 import { type ThreadMessage, type ThreadSpot, type ViewThread, WHOLE } from '../core/threads';
 import type {
@@ -73,7 +74,7 @@ import {
 } from './comments/spots';
 import { TalkCard, type ThreadActions, ThreadList } from './comments/Threads';
 import { elementsOf, mark, markQuotes } from './comments/targets';
-import { runsInto, shiftToFree } from './diagram/apart';
+import { makeRoom, runsInto, shiftToFree } from './diagram/apart';
 import { CanvasToolbar } from './diagram/CanvasToolbar';
 import { assignFkColors, fkKey, fkMuted } from './diagram/colors';
 import { type DiagramActions, DiagramContext, type EditField } from './diagram/context';
@@ -206,6 +207,15 @@ const KEY_HIGHLIGHT: Record<string, string> = {
 };
 const INTEGER = /^(tiny|small|medium|big)?int(eger)?\b/i;
 
+/** The size of a box without the buttons it has while selected. Nothing is painted in between. */
+function restingSize(el: HTMLElement): { width: number; height: number } {
+  const selected = el.classList.contains('is-selected');
+  if (selected) el.classList.add('is-resting');
+  const size = { width: el.offsetWidth, height: el.offsetHeight };
+  if (selected) el.classList.remove('is-resting');
+  return size;
+}
+
 /**
  * A box as the page draws it while it is not selected (its rows included), or
  * an estimate when it is not drawn.
@@ -220,11 +230,7 @@ function measure(tbl: ViewTable, showComments: boolean): Measured {
       // offsetTop counts from inside the 1px border; positions count from outside it.
       rows[r.dataset.column ?? ''] = 1 + r.offsetTop + r.offsetHeight / 2;
     }
-    // Without the buttons of a selected box. Nothing is painted in between.
-    el.classList.add('is-resting');
-    const size = { width: el.offsetWidth, height: el.offsetHeight };
-    el.classList.remove('is-resting');
-    return { ...size, rows };
+    return { ...restingSize(el), rows };
   }
   const size = nodeSize(tbl, showComments);
   return {
@@ -423,16 +429,28 @@ function Diagram() {
     [card, threads],
   );
   const pins = useMemo(() => pinsOf(tables, viewing ? [] : threads), [tables, threads, viewing]);
+  /**
+   * Boxes that others push away (see giveRoom): their own places, and where they
+   * are shown. One that is elsewhere by now has been moved: that is its place.
+   */
+  const aside = useRef<Record<string, { from: Position; to: Position }>>({});
+  const ownPlace = (name: string, shown: Position): Position => {
+    const p = aside.current[name];
+    return p && p.to.x === shown.x && p.to.y === shown.y ? p.from : shown;
+  };
   const placesOf = (names: string[]): Places =>
     Object.fromEntries(
       names.flatMap((name) => {
-        const at = flow.getNode(name)?.position;
-        return at ? [[name, { x: at.x, y: at.y, w: widthOf(name) ?? 0 }]] : [];
+        const shown = flow.getNode(name)?.position;
+        if (!shown) return [];
+        const { x, y } = ownPlace(name, shown);
+        return [[name, { x, y, w: widthOf(name) ?? 0 }]];
       }),
     );
   const place = async (places: Places, lines?: Record<string, LayoutRoute>) => {
     clearTimeout(nudged.current.save);
     nudged.current.names = '';
+    for (const name of Object.keys(places)) delete aside.current[name];
     setNodes((prev) =>
       prev.map((n) => {
         const to = places[n.id];
@@ -728,7 +746,8 @@ function Diagram() {
       const added = tables.filter((x) => !prevById.has(x.name));
       // A table renamed in the file keeps its place.
       if (gone.length === 1 && added.length === 1 && boxes.length > 0) {
-        known[(added[0] as ViewTable).name] = (gone[0] as AnyNode).position;
+        const { id, position } = gone[0] as AnyNode;
+        known[(added[0] as ViewTable).name] = aside.current[id]?.from ?? position;
       }
       let placed: Record<string, Position> = {};
       for (const x of tables) {
@@ -839,6 +858,7 @@ function Diagram() {
     if (all.length === 0) return;
     try {
       const { positions, routes: next } = await elkLayout(all, (x) => measure(x, comments));
+      aside.current = {};
       setNodes((prev) => prev.map((n) => ({ ...n, position: positions[n.id] ?? n.position })));
       setLocalRoutes(next);
       const saved = await saveLayout(positions, next);
@@ -846,6 +866,7 @@ function Diagram() {
     } catch {
       // ELK could not run: the simple layered layout still puts every box somewhere sensible.
       const auto = autoLayout(all, comments);
+      aside.current = {};
       setNodes((prev) =>
         prev.map((n) => ({
           ...n,
@@ -864,6 +885,7 @@ function Diagram() {
     fitted.current = true;
     const showAll = () =>
       setTimeout(async () => {
+        flushSync(() => latestGiveRoom.current()); // Boxes pushed aside have to be in view too.
         await flow.fitView({ padding: around(canvas.current) });
         setReady(true); // Not before: until then, everything is still about to move.
       }, 60);
@@ -1185,8 +1207,8 @@ function Diagram() {
       setWidth(table, width) {
         done({ kind: 'layout', places: now().placesOf([table]) });
         setWidths((w) => ({ ...w, [table]: width }));
-        const n = now().flow.getNode(table);
-        if (n) saveLayout({ [table]: { x: n.position.x, y: n.position.y, w: width ?? 0 } });
+        const at = now().placesOf([table])[table];
+        if (at) saveLayout({ [table]: { ...at, w: width ?? 0 } });
       },
       async createTable(name, comment, columns) {
         const pk = columns.filter((c) => c.primaryKey).map((c) => c.name.trim());
@@ -1353,17 +1375,73 @@ function Diagram() {
   const onDragStart = (moving: AnyNode[]) => {
     dragged.current = placesOf(moving.filter((n) => n.type === 'table').map((n) => n.id));
   };
-  /** The named boxes as they are when not selected, and the others. */
-  const restingBoxes = (names: string[]) => {
-    const all = tables.flatMap((x) => {
-      const at = flow.getNode(x.name)?.position;
-      return at ? [{ ...measure(x, showComments), ...at, name: x.name }] : [];
+  /** Every box on the page, as it is when not selected. */
+  const restingBoxes = () => {
+    const drawn = canvas.current?.querySelectorAll<HTMLElement>('.react-flow__node-table') ?? [];
+    return [...drawn].flatMap((el) => {
+      const name = el.dataset.id ?? '';
+      const at = flow.getNode(name)?.position;
+      const box = el.querySelector<HTMLElement>('.tnode');
+      return at && box ? [{ name, x: at.x, y: at.y, ...restingSize(box) }] : [];
     });
+  };
+  /** The named boxes, and the others. */
+  const parted = (names: string[]) => {
+    const all = restingBoxes();
     return [
       all.filter((b) => names.includes(b.name)),
       all.filter((b) => !names.includes(b.name)),
     ] as const;
   };
+
+  // A box that grew pushes the others away: a column was added, or the box or
+  // its text got wider. This is only how they are shown: their own places stay
+  // in the file, and they go back there when there is room again.
+  // Not while something is typed or tried out in a box.
+  const settled =
+    ready &&
+    !editing &&
+    !colDraft &&
+    !picking &&
+    !linking &&
+    nodes.every((n) => !n.dragging && n.measured?.width !== undefined);
+  const outlines = settled ? JSON.stringify(boxes) : null;
+  const giveRoom = () => {
+    const all = restingBoxes();
+    const own = all.map((b) => ({ ...b, ...ownPlace(b.name, { x: b.x, y: b.y }) }));
+    // From the top left on: always the same way, also when the page is opened again.
+    // Boxes grow to the right and down, so nearly always the one that grew stays.
+    const moved = makeRoom([...own].sort((a, b) => a.x + a.y - b.x - b.y));
+    const places = new Map([...own, ...moved].map((b) => [b.name, { x: b.x, y: b.y }]));
+    aside.current = Object.fromEntries(
+      moved.map(({ name, x, y }) => {
+        const { x: fromX, y: fromY } = own.find((b) => b.name === name) as Box;
+        return [name, { from: { x: fromX, y: fromY }, to: { x, y } }];
+      }),
+    );
+    if (all.every((b) => places.get(b.name)?.x === b.x && places.get(b.name)?.y === b.y)) return;
+    setNodes((prev) => prev.map((n) => ({ ...n, position: places.get(n.id) ?? n.position })));
+  };
+  const latestGiveRoom = useRef(giveRoom);
+  latestGiveRoom.current = giveRoom;
+  useEffect(() => {
+    if (!outlines) return;
+    // The boxes are drawn a moment after the state they show, such as a field that is gone.
+    const id = setTimeout(() => latestGiveRoom.current(), 60);
+    return () => clearTimeout(id);
+  }, [outlines]);
+  /**
+   * Who moves boxes arranges them among the others as they are shown: those stay
+   * there. Returns where they were before, to take that back too.
+   */
+  const keepAside = (moving: string[]): Places => {
+    const others = Object.entries(aside.current).filter(([name]) => !moving.includes(name));
+    const were = placesOf(others.map(([name]) => name));
+    aside.current = {};
+    if (others.length > 0) saveLayout(Object.fromEntries(others.map(([name, p]) => [name, p.to])));
+    return were;
+  };
+
   /** Boxes let go on others go to the nearest free place. */
   const onDragStop = (moved: AnyNode[]) => {
     const places = dragged.current;
@@ -1372,7 +1450,8 @@ function Diagram() {
       return from && (from.x !== n.position.x || from.y !== n.position.y);
     });
     if (moving.length === 0) return;
-    const by = shiftToFree(...restingBoxes(moving.map((n) => n.id)));
+    const were = keepAside(moving.map((n) => n.id));
+    const by = shiftToFree(...parted(moving.map((n) => n.id)));
     const to = Object.fromEntries(
       moving.map((n) => [n.id, { x: n.position.x + by.x, y: n.position.y + by.y }]),
     );
@@ -1380,7 +1459,7 @@ function Diagram() {
     saveLayout(to);
     // Back where they were: nothing to undo.
     if (moving.some((n) => to[n.id]?.x !== places[n.id]?.x || to[n.id]?.y !== places[n.id]?.y))
-      done({ kind: 'layout', places });
+      done({ kind: 'layout', places: { ...were, ...places } });
   };
 
   const selectedTable = tables.find((x) => x.name === selected) ?? null;
@@ -1389,12 +1468,14 @@ function Diagram() {
   /** Moves boxes by steps of the grid. Steps close together are taken back at once. */
   const nudge = (names: string[], dx: number, dy: number) => {
     const move = (p: Position) => ({ x: p.x + dx * GRID, y: p.y + dy * GRID });
-    const [now, others] = restingBoxes(names);
+    const [now, others] = parted(names);
     if (runsInto(now, { x: dx * GRID, y: dy * GRID }, others)) return;
+    const from = placesOf(names);
+    const were = keepAside(names);
     const last = nudged.current;
     const key = names.join('\0');
     if (last.names !== key || Date.now() - last.at > 1000)
-      done({ kind: 'layout', places: placesOf(names) });
+      done({ kind: 'layout', places: { ...were, ...from } });
     setNodes((prev) =>
       prev.map((n) => (names.includes(n.id) ? { ...n, position: move(n.position) } : n)),
     );

@@ -1381,6 +1381,60 @@ test('a box let go on another goes beside it, and the keys stop there', async ({
   await expect.poll(() => at('tenants')).toEqual(from);
 });
 
+test('a box that grows pushes the others away, but not while a column is being written', async ({
+  page,
+}) => {
+  const place = (name: string) =>
+    node(page, name).evaluate((el) => {
+      const { e, f } = new DOMMatrix((el as HTMLElement).style.transform);
+      return { x: e, y: f };
+    });
+  // One right under the other, wherever another test left them.
+  await page.request.put('/api/layout', {
+    headers: { 'X-Dbdialog': '1' },
+    data: {
+      tables: { delivery_methods: { x: 680, y: 1000 }, member_addresses: { x: 680, y: 1176 } },
+    },
+  });
+  await page.reload();
+  await expect(page.locator('.app[data-fitted="true"]')).toBeVisible();
+  await still(page);
+  const below = await place('member_addresses');
+  expect(below).toEqual({ x: 680, y: 1176 });
+  // Nothing moves for a column that is given up.
+  await node(page, 'delivery_methods').locator('.thead-name').click();
+  await node(page, 'delivery_methods').getByRole('button', { name: 'Add column' }).click();
+  await expect(page.locator('.trow.is-draft, .cell-input').first()).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.cell-input')).toHaveCount(0);
+  await page.locator('.react-flow__pane').click({ position: { x: 5, y: 5 } }); // Its buttons go.
+  await expect(page.locator('.tnode.is-selected')).toHaveCount(0);
+  expect(await place('member_addresses')).toEqual(below);
+
+  // Three columns written by an agent.
+  const more = ['a', 'b', 'c'].map((c) => `  extra_${c} INT NULL,\n`).join('');
+  const written = original.replace(/(CREATE TABLE `?delivery_methods`? \([^\n]*\n)/, `$1${more}`);
+  expect(written).not.toBe(original);
+  writeFileSync(file, written);
+  await expect(node(page, 'delivery_methods').locator('.trow[data-column]')).toHaveCount(7);
+  await expect.poll(async () => (await place('member_addresses')).y).toBeGreaterThan(below.y);
+  const box = await node(page, 'delivery_methods').boundingBox();
+  const next = await node(page, 'member_addresses').boundingBox();
+  if (!box || !next) throw new Error('a box is not on the screen');
+  expect(next.y).toBeGreaterThan(box.y + box.height);
+  expect(read()).toBe(written);
+  // Its own place stays in the file, and it goes back there when there is room again.
+  expect(savedLayout().tables?.member_addresses).toMatchObject(below);
+  // Opened again, it is aside from the start, and in view.
+  const pushed = await place('member_addresses');
+  await page.reload();
+  await expect(page.locator('.app[data-fitted="true"]')).toBeVisible();
+  expect(await place('member_addresses')).toEqual(pushed);
+  await expect(node(page, 'member_addresses').locator('.tkeys')).toBeInViewport();
+  writeFileSync(file, original);
+  await expect.poll(() => place('member_addresses')).toEqual(below);
+});
+
 test('the wheel zooms where the pointer is; with a touchpad, two fingers move the diagram', async ({
   page,
 }) => {
@@ -1845,13 +1899,24 @@ test('a suggested table appears once it is applied, and keeps its place', async 
       const { e, f } = new DOMMatrix((el as HTMLElement).style.transform);
       return [Math.round(e), Math.round(f)];
     });
-  const at = await place();
   await expect
     .poll(async () => (await (await page.request.get('/api/state')).json()).layout.tables.notes)
     .toBeTruthy();
+  // The boxes make room for each other a moment after it appears.
+  let at: number[] = [];
+  await expect
+    .poll(
+      async () => {
+        const was = at;
+        at = await place();
+        return String(was) === String(at);
+      },
+      { intervals: [250] },
+    )
+    .toBe(true);
   await page.reload();
   await expect(page.locator('.app[data-fitted="true"]')).toBeVisible();
-  expect(await place()).toEqual(at);
+  await expect.poll(place).toEqual(at);
   await clearThreads(page);
 });
 
