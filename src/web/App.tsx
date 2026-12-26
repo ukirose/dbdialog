@@ -73,7 +73,7 @@ import {
 } from './comments/spots';
 import { TalkCard, type ThreadActions, ThreadList } from './comments/Threads';
 import { elementsOf, mark, markQuotes } from './comments/targets';
-import { isFree, shiftToFree } from './diagram/apart';
+import { runsInto, shiftToFree } from './diagram/apart';
 import { CanvasToolbar } from './diagram/CanvasToolbar';
 import { assignFkColors, fkKey, fkMuted } from './diagram/colors';
 import { type DiagramActions, DiagramContext, type EditField } from './diagram/context';
@@ -1375,6 +1375,9 @@ function Diagram() {
       moving.map((n) => [n.id, { x: n.position.x + by.x, y: n.position.y + by.y }]),
     );
     setNodes((prev) => prev.map((n) => ({ ...n, position: to[n.id] ?? n.position })));
+    // Back where they were: nothing to undo.
+    if (moving.every((n) => to[n.id]?.x === places[n.id]?.x && to[n.id]?.y === places[n.id]?.y))
+      return;
     done({ kind: 'layout', places });
     saveLayout(to);
   };
@@ -1386,15 +1389,7 @@ function Diagram() {
   const nudge = (names: string[], dx: number, dy: number) => {
     const move = (p: Position) => ({ x: p.x + dx * GRID, y: p.y + dy * GRID });
     const [now, others] = restingBoxes(names);
-    // They stop at another box.
-    if (
-      isFree(now, others) &&
-      !isFree(
-        now.map((b) => ({ ...b, ...move(b) })),
-        others,
-      )
-    )
-      return;
+    if (runsInto(now, { x: dx * GRID, y: dy * GRID }, others)) return;
     const last = nudged.current;
     const key = names.join('\0');
     if (last.names !== key || Date.now() - last.at > 1000)

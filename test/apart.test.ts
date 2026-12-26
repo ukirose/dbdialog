@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isFree, shiftToFree } from '../src/web/diagram/apart';
+import { isFree, runsInto, shiftToFree } from '../src/web/diagram/apart';
 import type { Box } from '../src/web/diagram/edges';
 
 const box = (x: number, y: number, width = 100, height = 60): Box => ({ x, y, width, height });
@@ -37,5 +37,24 @@ describe('a box let go on another', () => {
     const from = box(1008, 288);
     const by = shiftToFree([from], others);
     expect(isFree([{ ...from, x: from.x + by.x, y: from.y + by.y }], others)).toBe(true);
+  });
+});
+
+describe('a box moved by the keys', () => {
+  const others = [box(0, 0)];
+  const [right, left] = [
+    { x: 8, y: 0 },
+    { x: -8, y: 0 },
+  ];
+  it('stops 8px from another', () => {
+    expect(runsInto([box(-116, 0)], right, others)).toBe(false);
+    expect(runsInto([box(-108, 0)], right, others)).toBe(true);
+  });
+
+  it('goes only away from one that it is close to, or lies on', () => {
+    for (const x of [-103, -60]) {
+      expect(runsInto([box(x, 0)], right, others)).toBe(true);
+      expect(runsInto([box(x, 0)], left, others)).toBe(false);
+    }
   });
 });
