@@ -3,6 +3,7 @@
 ## Unreleased
 
 - The background has a dot on every step of the grid that boxes move on. It had one on every second step, beside the corners of the boxes.
+- A box let go on another one goes to the nearest free place, and one moved with the keys stops beside it.
 
 ## 0.2.0
 
