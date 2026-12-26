@@ -1378,8 +1378,10 @@ function Diagram() {
   };
 
   // A box that grew pushes the others away: a column was added, or the box or
-  // its text got wider. Not while something is typed or tried out in one.
-  const sizes = useRef<Map<string, { width: number; height: number }> | null>(null);
+  // its text got wider. This is only how they are shown: their own places stay
+  // in the file, and they go back there when there is room again.
+  const aside = useRef<Record<string, { from: Position; to: Position }>>({});
+  // Not while something is typed or tried out in a box.
   const settled =
     ready &&
     !editing &&
@@ -1389,20 +1391,22 @@ function Diagram() {
     nodes.every((n) => !n.dragging && n.measured?.width !== undefined);
   const outlines = settled ? JSON.stringify(boxes) : null;
   const giveRoom = () => {
-    const was = sizes.current;
     const all = restingBoxes();
-    sizes.current = new Map(all.map((b) => [b.name, b]));
-    // Those that grew stay; a new one looks for its place last.
-    const rank = (b: (typeof all)[number]) => {
-      const old = was?.get(b.name);
-      if (!old) return was ? 2 : 1;
-      return b.width > old.width || b.height > old.height ? 0 : 1;
-    };
-    const moved = makeRoom(all.sort((a, b) => rank(a) - rank(b) || a.y - b.y || a.x - b.x));
-    if (moved.length === 0) return;
-    const to = Object.fromEntries(moved.map((b) => [b.name, { x: b.x, y: b.y }]));
-    setNodes((prev) => prev.map((n) => ({ ...n, position: to[n.id] ?? n.position })));
-    if (!viewing) saveLayout(to);
+    const own = all.map((b) => {
+      const p = aside.current[b.name];
+      return p && p.to.x === b.x && p.to.y === b.y ? { ...b, ...p.from } : b;
+    });
+    // From the top left on. Boxes grow to the right and down, so the one that grew stays.
+    const moved = makeRoom([...own].sort((a, b) => a.x + a.y - b.x - b.y));
+    const places = new Map([...own, ...moved].map((b) => [b.name, { x: b.x, y: b.y }]));
+    aside.current = Object.fromEntries(
+      moved.map(({ name, x, y }) => {
+        const { x: fromX, y: fromY } = own.find((b) => b.name === name) as Box;
+        return [name, { from: { x: fromX, y: fromY }, to: { x, y } }];
+      }),
+    );
+    if (all.every((b) => places.get(b.name)?.x === b.x && places.get(b.name)?.y === b.y)) return;
+    setNodes((prev) => prev.map((n) => ({ ...n, position: places.get(n.id) ?? n.position })));
   };
   const latestGiveRoom = useRef(giveRoom);
   latestGiveRoom.current = giveRoom;
@@ -1412,6 +1416,12 @@ function Diagram() {
     const id = setTimeout(() => latestGiveRoom.current(), 60);
     return () => clearTimeout(id);
   }, [outlines]);
+  /** Who moves a box arranges it among the others as they are shown: they stay there. */
+  const keepAside = (moving: string[]) => {
+    const shown = placesOf(Object.keys(aside.current).filter((name) => !moving.includes(name)));
+    aside.current = {};
+    if (Object.keys(shown).length > 0) saveLayout(shown);
+  };
 
   /** Boxes let go on others go to the nearest free place. */
   const onDragStop = (moved: AnyNode[]) => {
@@ -1421,6 +1431,7 @@ function Diagram() {
       return from && (from.x !== n.position.x || from.y !== n.position.y);
     });
     if (moving.length === 0) return;
+    keepAside(moving.map((n) => n.id));
     const by = shiftToFree(...parted(moving.map((n) => n.id)));
     const to = Object.fromEntries(
       moving.map((n) => [n.id, { x: n.position.x + by.x, y: n.position.y + by.y }]),
@@ -1440,6 +1451,7 @@ function Diagram() {
     const move = (p: Position) => ({ x: p.x + dx * GRID, y: p.y + dy * GRID });
     const [now, others] = parted(names);
     if (runsInto(now, { x: dx * GRID, y: dy * GRID }, others)) return;
+    keepAside(names);
     const last = nudged.current;
     const key = names.join('\0');
     if (last.names !== key || Date.now() - last.at > 1000)

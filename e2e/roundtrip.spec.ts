@@ -1422,9 +1422,11 @@ test('a box that grows pushes the others away, but not while a column is being w
   const next = await node(page, 'member_addresses').boundingBox();
   if (!box || !next) throw new Error('a box is not on the screen');
   expect(next.y).toBeGreaterThan(box.y + box.height);
-  const at = await place('member_addresses');
-  await expect.poll(() => savedLayout().tables?.member_addresses).toMatchObject(at);
   expect(read()).toBe(written);
+  // Its own place stays in the file, and it goes back there when there is room again.
+  expect(savedLayout().tables?.member_addresses).toMatchObject(below);
+  writeFileSync(file, original);
+  await expect.poll(() => place('member_addresses')).toEqual(below);
 });
 
 test('the wheel zooms where the pointer is; with a touchpad, two fingers move the diagram', async ({
@@ -1891,23 +1893,24 @@ test('a suggested table appears once it is applied, and keeps its place', async 
       const { e, f } = new DOMMatrix((el as HTMLElement).style.transform);
       return [Math.round(e), Math.round(f)];
     });
-  // It makes room, or is given some, a moment after it appears.
+  await expect
+    .poll(async () => (await (await page.request.get('/api/state')).json()).layout.tables.notes)
+    .toBeTruthy();
+  // The boxes make room for each other a moment after it appears.
   let at: number[] = [];
   await expect
     .poll(
       async () => {
         const was = at;
         at = await place();
-        const { layout } = await (await page.request.get('/api/state')).json();
-        const saved = layout.tables.notes;
-        return [was, saved && [saved.x, saved.y]].every((p) => String(p) === String(at));
+        return String(was) === String(at);
       },
       { intervals: [250] },
     )
     .toBe(true);
   await page.reload();
   await expect(page.locator('.app[data-fitted="true"]')).toBeVisible();
-  expect(await place()).toEqual(at);
+  await expect.poll(place).toEqual(at);
   await clearThreads(page);
 });
 
