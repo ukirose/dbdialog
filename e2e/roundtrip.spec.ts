@@ -425,6 +425,82 @@ test('the right button, held, moves the diagram from over a box too', async ({ p
   await expect(page.locator('.tnode.is-selected')).toHaveCount(0);
 });
 
+test('a frame keeps the box that was chosen before', async ({ page }) => {
+  const framed = () =>
+    page
+      .locator('.react-flow__node:has(.tnode.is-selected)')
+      .evaluateAll((els) => els.map((el) => el.getAttribute('data-id')).sort());
+  /** In one step: the frame is over the boxes from its first move on. */
+  const frame = async (...names: string[]) => {
+    const boxes = [];
+    for (const name of names) boxes.push(await node(page, name).boundingBox());
+    const all = boxes.filter((b) => b !== null);
+    await page.keyboard.down('Shift');
+    await page.mouse.move(
+      Math.min(...all.map((b) => b.x)) - 8,
+      Math.min(...all.map((b) => b.y)) - 8,
+    );
+    await page.mouse.down();
+    await page.mouse.move(
+      Math.max(...all.map((b) => b.x + b.width)) + 8,
+      Math.max(...all.map((b) => b.y + b.height)) + 8,
+    );
+    await page.mouse.up();
+    await page.keyboard.up('Shift');
+  };
+  await node(page, 'member_codes').locator('.thead-name').click();
+  await expect.poll(framed).toEqual(['member_codes']);
+  // The second time in the same frame as the first, and then with nothing chosen before.
+  for (const before of ['chosen', 'framed', 'nothing']) {
+    if (before === 'nothing') {
+      await page.keyboard.press('Escape');
+      await expect.poll(framed).toEqual([]);
+    }
+    await frame('member_codes');
+    await page.waitForTimeout(300);
+    expect(await framed(), before).toEqual(['member_codes']);
+  }
+  await frame('member_codes', 'tenants');
+  await page.waitForTimeout(300);
+  expect(await framed()).toEqual(['member_codes', 'tenants']);
+});
+
+test('a double click on the other end of a foreign key makes the key only', async ({ page }) => {
+  const before = read();
+  await linkFrom(page, 'loan_files', 'loan_id');
+  await rowOf(page, 'members', 'ID').locator('.cell-name').dblclick();
+  await expect.poll(read).toContain('REFERENCES members (tenant_id, ID)');
+  await page.waitForTimeout(500);
+  await expect(page.locator('.cell-input')).toHaveCount(0);
+  await expect(node(page, 'loan_files').locator('.tnode')).toHaveClass(/is-selected/);
+  await page.keyboard.press('Control+z');
+  await expect.poll(read).toBe(before);
+  // A button beside the diagram takes every click, however quick.
+  await linkFrom(page, 'loan_files', 'loan_id');
+  const zoom = async () => Number.parseInt(await page.locator('.zoom-level').innerText(), 10);
+  const was = await zoom();
+  await page.getByRole('button', { name: 'Zoom out' }).click({ clickCount: 3, delay: 80 });
+  await expect.poll(zoom).toBeLessThan(was / 1.5);
+  await page.keyboard.press('Shift+1');
+  await still(page);
+  // The next double click is one again.
+  await rowOf(page, 'members', 'name').locator('.cell-name').dblclick();
+  await expect(page.locator('.cell-input')).toHaveCount(1);
+});
+
+test('a field of the chosen row shows that it is under the pointer', async ({ page }) => {
+  const cell = rowOf(page, 'loans', 'fee').locator('.cell-type');
+  const frame = () => cell.evaluate((el) => getComputedStyle(el, '::after').borderColor);
+  await cell.hover();
+  const pointedAt = await frame();
+  await cell.click();
+  await expect(rowOf(page, 'loans', 'fee')).toHaveClass(/is-chosen/);
+  await cell.hover();
+  await expect.poll(frame).toBe(pointedAt);
+  await page.mouse.move(...(await emptyPlace(page)));
+  await expect.poll(frame).not.toBe(pointedAt);
+});
+
 test('the pointer over an empty place says what it does', async ({ page }) => {
   const pointer = () =>
     page
@@ -1551,7 +1627,12 @@ test('the page fits a narrow window: nothing runs past it, or under the bar', as
   // Beside a conversation the top bar is one line, with the count of comments in it.
   await page.setViewportSize({ width: 680, height: 900 });
   await expect(page.getByRole('button', { name: 'Discussion 1' })).toBeVisible();
-  expect((await page.locator('.appbar').boundingBox())?.height).toBeLessThan(60);
+  for (const width of [680, 760, 780, 900, 1060, 1100]) {
+    await page.setViewportSize({ width, height: 900 });
+    const bar = page.locator('.appbar');
+    expect((await bar.boundingBox())?.height).toBeLessThan(60);
+    expect(await bar.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+  }
   await clearThreads(page);
 });
 
