@@ -3,6 +3,7 @@
 ## Unreleased
 
 - The background has a dot on every step of the grid that boxes move on. It had one on every second step, beside the corners of the boxes.
+- A new table appears where it was written, not at the right of the diagram.
 
 ## 0.2.0
 
