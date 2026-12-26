@@ -43,6 +43,8 @@ const MIT_WITHOUT_FILE: Record<string, string> = {
   '@primer/react': 'Copyright (c) 2018 GitHub, Inc.',
   // https://github.com/primer/live-region-element/blob/main/LICENSE
   '@primer/live-region-element': 'Copyright (c) 2024 GitHub, Inc.',
+  // https://github.com/facebook/react/blob/main/LICENSE
+  'react-compiler-runtime': 'Copyright (c) Meta Platforms, Inc. and affiliates.',
 };
 
 // What a license asks to be said besides its text.

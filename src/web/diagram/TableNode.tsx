@@ -6,7 +6,14 @@ import {
   TrashIcon,
   XIcon,
 } from '@primer/octicons-react';
-import { Handle, type Node, type NodeProps, Position, useStore, useStoreApi } from '@xyflow/react';
+import {
+  Handle,
+  type Node,
+  type NodeProps,
+  Position,
+  useReactFlowStoreApi,
+  useViewportStore,
+} from '@xyflow/react';
 import {
   Fragment,
   type KeyboardEvent,
@@ -450,7 +457,7 @@ export const TableNode = memo(function TableNode({ data, selected }: NodeProps<T
 
   // Lines find their rows by the names of the columns. React Flow reads those
   // again by itself only when the size of the box changes, which a new name may not do.
-  const store = useStoreApi();
+  const { optionsStore } = useReactFlowStoreApi();
   const names = tbl.columns.map((c) => c.name).join('\0');
   const read = useRef(names);
   useEffect(() => {
@@ -458,8 +465,8 @@ export const TableNode = memo(function TableNode({ data, selected }: NodeProps<T
     if (read.current === names || !nodeElement) return;
     read.current = names;
     const id = tbl.name;
-    store.getState().updateNodeInternals(new Map([[id, { id, nodeElement, force: true }]]));
-  }, [names, tbl.name, store]);
+    optionsStore.getState().updateNodeInternals(new Map([[id, { id, nodeElement, force: true }]]));
+  }, [names, tbl.name, optionsStore]);
   const classes = ['tnode'];
   // Rounded corners: a dependent entity (the child of an identifying relationship).
   if (isDependent(tbl)) classes.push('is-dependent');
@@ -472,7 +479,7 @@ export const TableNode = memo(function TableNode({ data, selected }: NodeProps<T
   const field = (of: EditField) =>
     fieldOf(data.alone && !data.chosen && !data.picking, () => act.edit(tbl.name, of));
   // In steps, so that the boxes are not drawn again at every frame of a zoom. 0: large enough.
-  const grow = useStore((s) => {
+  const grow = useViewportStore((s) => {
     const zoom = s.transform[2];
     return zoom < SMALL ? Math.ceil(4 / zoom) / 4 : 0;
   });

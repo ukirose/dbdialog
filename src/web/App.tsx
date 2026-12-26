@@ -132,7 +132,7 @@ const edgeTypes = { fk: FkEdge, selfLoop: SelfLoopEdge };
 /** Room around the whole diagram: at the bottom, for the bar, which has more lines in a narrow window. */
 const around = (canvas: HTMLElement | null) => {
   const bar = canvas?.querySelector('.canvas-toolbar')?.clientHeight ?? 0;
-  return { x: 0.15, top: 0.15, bottom: `${bar + 32}px` } as const;
+  return { x: '6.52%', top: '6.52%', bottom: `${bar + 32}px` } as const;
 };
 /** The id of the box of a table being written; no table name can contain U+0000. */
 const NEW_TABLE = '\u0000new table';
@@ -1557,7 +1557,7 @@ function Diagram() {
       nodes: names.map((id) => ({ id })),
       duration: 300,
       maxZoom: 1.2,
-      padding: names.length > 1 ? 0.2 : 0.6,
+      padding: names.length > 1 ? '8.33%' : '18.75%',
     });
   const goToSpot = ({ things, place }: ThreadSpot) => {
     const names = things.map((x) => x.table).filter((x) => tables.some((y) => y.name === x));
@@ -1849,6 +1849,7 @@ function Diagram() {
               onEdgeMouseLeave={() => setHover(null)}
               nodesDraggable={!viewing && !linking}
               nodesConnectable={false} // Foreign keys are made by clicks; see `linking`.
+              elevateEdgesOnSelect={false} // No line runs over a box; see `raised`.
               connectionMode={ConnectionMode.Loose} // Both ends of a line are the same kind.
               zoomOnDoubleClick={false}
               // What scrolling does without a pinch is worked out in useWheelZoom.

@@ -2,7 +2,7 @@
 // move the diagram. A page cannot tell the two apart (a tool that smooths the
 // wheel of a mouse makes it scroll like a touchpad), so it is a setting.
 
-import { useReactFlow, useStoreApi } from '@xyflow/react';
+import { useReactFlow, useReactFlowStoreApi } from '@xyflow/react';
 import { useEffect, useRef } from 'react';
 
 export type Pointing = 'mouse' | 'touchpad';
@@ -57,7 +57,7 @@ export function doublings(e: Scroll): number {
  */
 export function useWheelZoom(pointing: Pointing, onSmooth: () => void): void {
   const flow = useReactFlow();
-  const store = useStoreApi();
+  const { optionsStore } = useReactFlowStoreApi();
   const latest = useRef({ pointing, onSmooth });
   latest.current = { pointing, onSmooth };
   useEffect(() => {
@@ -69,7 +69,7 @@ export function useWheelZoom(pointing: Pointing, onSmooth: () => void): void {
       e.preventDefault();
       e.stopPropagation();
       if (!step) latest.current.onSmooth();
-      const { minZoom, maxZoom } = store.getState();
+      const { minZoom, maxZoom } = optionsStore.getState();
       const { x, y, zoom } = flow.getViewport();
       const next = Math.min(maxZoom, Math.max(minZoom, zoom * 2 ** doublings(e)));
       const r = pane.getBoundingClientRect();
@@ -82,5 +82,5 @@ export function useWheelZoom(pointing: Pointing, onSmooth: () => void): void {
     };
     window.addEventListener('wheel', wheel, { capture: true, passive: false });
     return () => window.removeEventListener('wheel', wheel, { capture: true });
-  }, [flow, store]);
+  }, [flow, optionsStore]);
 }

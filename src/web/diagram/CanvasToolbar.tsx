@@ -8,7 +8,7 @@ import {
   ZoomOutIcon,
 } from '@primer/octicons-react';
 import { ActionList, ActionMenu, Button, IconButton } from '@primer/react';
-import { useReactFlow, useStore } from '@xyflow/react';
+import { useReactFlow, useViewportStore } from '@xyflow/react';
 import type { Notation } from '../../core/view';
 import type { CanStep, History } from '../history';
 import { t } from '../i18n';
@@ -32,7 +32,7 @@ export function CanvasToolbar(props: {
   can: CanStep;
 }) {
   const flow = useReactFlow();
-  const zoom = useStore((s) => s.transform[2]);
+  const zoom = useViewportStore((s) => s.transform[2]);
   return (
     <div className="canvas-toolbar" role="toolbar" aria-label={t('toolbar.view')}>
       {props.history && (

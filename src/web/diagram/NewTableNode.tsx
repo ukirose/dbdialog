@@ -1,5 +1,5 @@
 import { KeyIcon, PlusIcon, TableIcon, XIcon } from '@primer/octicons-react';
-import { type Node, type NodeProps, useStore } from '@xyflow/react';
+import { type Node, type NodeProps, useNodesStore } from '@xyflow/react';
 import { type KeyboardEvent, memo, useContext, useEffect, useRef, useState } from 'react';
 import { t } from '../i18n';
 import { type DiagramActions, DiagramContext, type NewTableColumn } from './context';
@@ -33,7 +33,7 @@ export const NewTableNode = memo(function NewTableNode({ id }: NodeProps<NewTabl
   ]);
   const box = useRef<HTMLDivElement>(null);
   // React Flow keeps a new box hidden until it is measured, and a hidden field takes no focus.
-  const shown = useStore((s) => s.nodeLookup.get(id)?.measured.width !== undefined);
+  const shown = useNodesStore((s) => s.nodeLookup.get(id)?.measured.width !== undefined);
   useEffect(() => {
     if (shown) box.current?.querySelector('input')?.focus({ preventScroll: true });
   }, [shown]);

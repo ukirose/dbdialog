@@ -3,7 +3,7 @@
 // empty place of the diagram.
 
 import { CommentIcon, FileDiffIcon } from '@primer/octicons-react';
-import { useReactFlow, useStore, ViewportPortal } from '@xyflow/react';
+import { useReactFlow, useViewportStore, ViewportPortal } from '@xyflow/react';
 import { type ReactNode, useContext, useLayoutEffect, useState } from 'react';
 import type { Place } from '../../core/things';
 import { DiagramContext } from '../diagram/context';
@@ -19,7 +19,7 @@ export function PinPlace(props: { pin: Pin | undefined; children?: ReactNode }) 
   const { pin } = props;
   const act = useContext(DiagramContext);
   // In steps, so that pins are not drawn again at every frame of a zoom.
-  const grow = useStore((s) =>
+  const grow = useViewportStore((s) =>
     pin ? Math.max(1, Math.round((PIN_LEAST / s.transform[2]) * 4) / 4) : 1,
   );
   const Icon = pin?.suggestion ? FileDiffIcon : CommentIcon;
