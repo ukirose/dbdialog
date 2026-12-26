@@ -1207,6 +1207,9 @@ function Diagram() {
         }));
         const at = now().flow.getNode(NEW_TABLE)?.position ?? now().newTableAt ?? { x: 0, y: 0 };
         const written = now().mode === 'edit';
+        // Before it is written: the table is drawn as soon as it is in the file. Also
+        // for a suggested table, which appears there once it is applied (see below).
+        pendingPos.current[name] = at;
         const ok = await now().run([
           {
             op: 'table.add',
@@ -1216,9 +1219,8 @@ function Diagram() {
             primaryKey: pk,
           },
         ]);
-        if (ok) {
-          // Also for a suggested table: it appears there once it is applied (see below).
-          pendingPos.current[name] = at;
+        if (!ok) delete pendingPos.current[name];
+        else {
           setNewTableAt(null);
           if (written) {
             saveLayout({ [name]: { x: at.x, y: at.y } });

@@ -594,8 +594,12 @@ test('a new table is written on the diagram with several columns, as one CREATE 
   await row(1).getByRole('combobox', { name: 'Type' }).press('Enter');
   await row(2).getByRole('textbox', { name: 'Name' }).fill('created_at');
   await row(2).getByRole('combobox', { name: 'Type' }).fill('DATETIME');
+  const place = (of: Locator) => of.evaluate((el) => (el as HTMLElement).style.transform);
+  const form = await place(page.locator('.react-flow__node-newTable'));
   await box.getByRole('button', { name: 'Create' }).click();
   await expect.poll(read).toContain('CREATE TABLE notes');
+  // It is where it was written.
+  await expect.poll(() => place(node(page, 'notes'))).toBe(form);
   const added = read().slice(before.length);
   expect(read().startsWith(before)).toBe(true);
   expect(added.match(/CREATE TABLE/g)).toHaveLength(1);

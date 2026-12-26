@@ -5,6 +5,7 @@
 - The background has a dot on every step of the grid that boxes move on. It had one on every second step, beside the corners of the boxes.
 - A box let go on another one goes to the nearest free place, and one moved with the keys stops beside it.
 - A box that grows, because of a new column or a wider box, pushes the others away. So does one that overlaps another in a saved layout.
+- A new table appears where it was written, not at the right of the diagram.
 
 ## 0.2.0
 
