@@ -40,6 +40,7 @@ export class ThreadStore {
   constructor(private readonly schema: string) {
     this.path = commentsPath(schema);
     this.reload();
+    this.changed = false;
   }
 
   all(): Thread[] {

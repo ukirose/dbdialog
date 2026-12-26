@@ -4,13 +4,13 @@ The page in `dist/web`, which the CLI serves, bundles the open-source packages b
 
 | Package                     | Version | License                     | Source                                        |
 | --------------------------- | ------- | --------------------------- | --------------------------------------------- |
-| @dagrejs/dagre              | 3.1.2   | MIT                         | https://github.com/dagrejs/dagre              |
-| @oddbird/popover-polyfill   | 0.5.2   | BSD-3-Clause                | https://github.com/oddbird/popover-polyfill   |
+| @dagrejs/dagre              | 3.1.5   | MIT                         | https://github.com/dagrejs/dagre              |
+| @oddbird/popover-polyfill   | 0.7.3   | BSD-3-Clause                | https://github.com/oddbird/popover-polyfill   |
 | @primer/behaviors           | 1.11.0  | MIT                         | https://github.com/primer/behaviors           |
 | @primer/live-region-element | 0.8.1   | MIT                         | https://github.com/primer/live-region-element |
-| @primer/octicons-react      | 19.42.0 | MIT                         | https://github.com/primer/octicons            |
-| @primer/primitives          | 11.10.0 | MIT                         | https://github.com/primer/primitives          |
-| @primer/react               | 38.43.0 | MIT                         | https://github.com/primer/react               |
+| @primer/octicons-react      | 19.44.0 | MIT                         | https://github.com/primer/octicons            |
+| @primer/primitives          | 11.10.1 | MIT                         | https://github.com/primer/primitives          |
+| @primer/react               | 38.50.0 | MIT                         | https://github.com/primer/react               |
 | @xyflow/react               | 12.12.0 | MIT                         | https://github.com/xyflow/xyflow              |
 | @xyflow/system              | 0.0.83  | MIT                         | https://github.com/xyflow/xyflow              |
 | classcat                    | 5.0.5   | MIT                         | https://github.com/jorgebucaran/classcat      |
@@ -24,9 +24,9 @@ The page in `dist/web`, which the CLI serves, bundles the open-source packages b
 | d3-timer                    | 3.0.1   | ISC                         | https://github.com/d3/d3-timer                |
 | d3-transition               | 3.0.1   | ISC                         | https://github.com/d3/d3-transition           |
 | d3-zoom                     | 3.0.0   | ISC                         | https://github.com/d3/d3-zoom                 |
-| elkjs                       | 0.12.0  | EPL-2.0 OR GPL-3.0-or-later | https://github.com/kieler/elkjs               |
+| elkjs                       | 0.12.2  | EPL-2.0 OR GPL-3.0-or-later | https://github.com/kieler/elkjs               |
 | focus-visible               | 5.2.1   | W3C                         | https://github.com/WICG/focus-visible         |
-| lucide-react                | 1.61.0  | ISC                         | https://github.com/lucide-icons/lucide        |
+| lucide-react                | 1.96.0  | ISC                         | https://github.com/lucide-icons/lucide        |
 | react                       | 19.3.1  | MIT                         | https://github.com/react/react                |
 | react-dom                   | 19.3.1  | MIT                         | https://github.com/react/react                |
 | react-is                    | 19.3.1  | MIT                         | https://github.com/react/react                |
@@ -34,7 +34,7 @@ The page in `dist/web`, which the CLI serves, bundles the open-source packages b
 | use-sync-external-store     | 1.7.0   | MIT                         | https://github.com/react/react                |
 | zustand                     | 4.5.7   | MIT                         | https://github.com/pmndrs/zustand             |
 
-## @dagrejs/dagre 3.1.2
+## @dagrejs/dagre 3.1.5
 
 ```text
 Copyright (c) 2012-2014 Chris Pettitt
@@ -58,7 +58,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-## @oddbird/popover-polyfill 0.5.2
+## @oddbird/popover-polyfill 0.7.3
 
 ```text
 Copyright (c) 2022-2023 OddBird
@@ -141,7 +141,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## @primer/octicons-react 19.42.0
+## @primer/octicons-react 19.44.0
 
 ```text
 MIT License
@@ -167,7 +167,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## @primer/primitives 11.10.0
+## @primer/primitives 11.10.1
 
 ```text
 The MIT License (MIT)
@@ -193,7 +193,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## @primer/react 38.43.0
+## @primer/react 38.50.0
 
 ```text
 MIT License
@@ -474,9 +474,9 @@ TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF
 THIS SOFTWARE.
 ```
 
-## elkjs 0.12.0
+## elkjs 0.12.2
 
-DBdialog uses elkjs, unmodified, under the EPL-2.0 (it is also available under GPL-3.0-or-later). Its source code is at https://github.com/kieler/elkjs and in the npm package `elkjs@0.12.0`. `dist/web/assets/elk.bundled-*.js` is that package's `lib/elk.bundled.js`, minified, with its copyright notices kept at the top.
+DBdialog uses elkjs, unmodified, under the EPL-2.0 (it is also available under GPL-3.0-or-later). Its source code is at https://github.com/kieler/elkjs and in the npm package `elkjs@0.12.2`. `dist/web/assets/elk.bundled-*.js` is that package's `lib/elk.bundled.js`, minified, with its copyright notices kept at the top.
 
 ```text
 # Eclipse Public License - v 2.0
@@ -753,7 +753,7 @@ License](http://www.w3.org/Consortium/Legal/2015/copyright-software-and-document
 Specifications are made under the [W3C CLA](https://www.w3.org/community/about/agreements/cla/).
 ```
 
-## lucide-react 1.61.0
+## lucide-react 1.96.0
 
 ```text
 ISC License
