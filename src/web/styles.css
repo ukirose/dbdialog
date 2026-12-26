@@ -272,7 +272,7 @@ body {
 
 .react-flow {
   --xy-background-color: var(--bgColor-inset);
-  --xy-background-pattern-dots-color: var(--borderColor-default);
+  --xy-background-pattern-color: #91919a;
   --xy-edge-stroke: var(--fgColor-muted);
   --xy-connectionline-stroke: var(--fgColor-accent);
   --xy-connectionline-stroke-width: 2;
@@ -280,6 +280,8 @@ body {
   --xy-minimap-mask-background-color: color-mix(in srgb, var(--bgColor-inset) 75%, transparent);
   --xy-minimap-node-background-color: var(--bgColor-neutral-muted);
   --xy-attribution-background-color: transparent;
+  --xy-selection-background-color: rgba(0, 89, 220, 0.08);
+  --xy-selection-border: 1px dotted rgba(0, 89, 220, 0.8);
 }
 
 .react-flow__minimap {
@@ -894,7 +896,8 @@ body {
 }
 
 /* The right button is held: the whole diagram moves, whatever is under it. */
-.canvas.is-moving .react-flow * {
+.canvas.is-moving .react-flow *,
+.canvas.is-moving .react-flow__pane::before {
   cursor: grabbing;
 }
 
@@ -1775,7 +1778,8 @@ g[data-target] {
 .main.is-commenting :is(.canvas, .panel [data-about]),
 .main.is-commenting
   :is(.canvas, .panel [data-about])
-  :not(.pin, .pin *, .canvas-toolbar *, .react-flow__minimap *) {
+  :not(.pin, .pin *, .canvas-toolbar *, .react-flow__minimap *),
+.main.is-commenting .react-flow__pane::before {
   cursor: crosshair;
   user-select: none;
 }

@@ -11,28 +11,28 @@ The page in `dist/web`, which the CLI serves, bundles the open-source packages b
 | @primer/octicons-react      | 19.44.0 | MIT                         | https://github.com/primer/octicons            |
 | @primer/primitives          | 11.10.1 | MIT                         | https://github.com/primer/primitives          |
 | @primer/react               | 38.50.0 | MIT                         | https://github.com/primer/react               |
-| @xyflow/react               | 12.12.0 | MIT                         | https://github.com/xyflow/xyflow              |
-| @xyflow/system              | 0.0.83  | MIT                         | https://github.com/xyflow/xyflow              |
+| @xyflow/react               | 13.1.0  | MIT                         | https://github.com/xyflow/xyflow              |
+| @xyflow/system              | 1.0.2   | MIT                         | https://github.com/xyflow/xyflow              |
 | classcat                    | 5.0.5   | MIT                         | https://github.com/jorgebucaran/classcat      |
 | clsx                        | 2.1.1   | MIT                         | https://github.com/lukeed/clsx                |
-| d3-color                    | 3.1.0   | ISC                         | https://github.com/d3/d3-color                |
-| d3-dispatch                 | 3.0.1   | ISC                         | https://github.com/d3/d3-dispatch             |
-| d3-drag                     | 3.0.0   | ISC                         | https://github.com/d3/d3-drag                 |
-| d3-ease                     | 3.0.1   | BSD-3-Clause                | https://github.com/d3/d3-ease                 |
-| d3-interpolate              | 3.0.1   | ISC                         | https://github.com/d3/d3-interpolate          |
-| d3-selection                | 3.0.0   | ISC                         | https://github.com/d3/d3-selection            |
-| d3-timer                    | 3.0.1   | ISC                         | https://github.com/d3/d3-timer                |
-| d3-transition               | 3.0.1   | ISC                         | https://github.com/d3/d3-transition           |
-| d3-zoom                     | 3.0.0   | ISC                         | https://github.com/d3/d3-zoom                 |
+| d3-color                    | 3.1.1   | ISC                         | https://github.com/d3/d3-color                |
+| d3-dispatch                 | 3.0.2   | ISC                         | https://github.com/d3/d3-dispatch             |
+| d3-drag                     | 3.0.1   | ISC                         | https://github.com/d3/d3-drag                 |
+| d3-ease                     | 3.0.2   | BSD-3-Clause                | https://github.com/d3/d3-ease                 |
+| d3-interpolate              | 3.0.2   | ISC                         | https://github.com/d3/d3-interpolate          |
+| d3-selection                | 3.0.1   | ISC                         | https://github.com/d3/d3-selection            |
+| d3-timer                    | 3.0.2   | ISC                         | https://github.com/d3/d3-timer                |
+| d3-transition               | 3.0.2   | ISC                         | https://github.com/d3/d3-transition           |
+| d3-zoom                     | 3.0.1   | ISC                         | https://github.com/d3/d3-zoom                 |
 | elkjs                       | 0.12.2  | EPL-2.0 OR GPL-3.0-or-later | https://github.com/kieler/elkjs               |
 | focus-visible               | 5.2.1   | W3C                         | https://github.com/WICG/focus-visible         |
 | lucide-react                | 1.96.0  | ISC                         | https://github.com/lucide-icons/lucide        |
 | react                       | 19.3.1  | MIT                         | https://github.com/react/react                |
+| react-compiler-runtime      | 1.0.0   | MIT                         | https://github.com/facebook/react             |
 | react-dom                   | 19.3.1  | MIT                         | https://github.com/react/react                |
 | react-is                    | 19.3.1  | MIT                         | https://github.com/react/react                |
 | scheduler                   | 0.28.0  | MIT                         | https://github.com/react/react                |
-| use-sync-external-store     | 1.7.0   | MIT                         | https://github.com/react/react                |
-| zustand                     | 4.5.7   | MIT                         | https://github.com/pmndrs/zustand             |
+| zustand                     | 5.1.1   | MIT                         | https://github.com/pmndrs/zustand             |
 
 ## @dagrejs/dagre 3.1.5
 
@@ -219,7 +219,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## @xyflow/react 12.12.0
+## @xyflow/react 13.1.0
 
 ```text
 MIT License
@@ -245,7 +245,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## @xyflow/system 0.0.83
+## @xyflow/system 1.0.2
 
 ```text
 MIT License
@@ -297,10 +297,10 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-## d3-color 3.1.0
+## d3-color 3.1.1
 
 ```text
-Copyright 2010-2022 Mike Bostock
+Copyright 2010-2026 Mike Bostock
 
 Permission to use, copy, modify, and/or distribute this software for any purpose
 with or without fee is hereby granted, provided that the above copyright notice
@@ -315,10 +315,10 @@ TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF
 THIS SOFTWARE.
 ```
 
-## d3-dispatch 3.0.1
+## d3-dispatch 3.0.2
 
 ```text
-Copyright 2010-2021 Mike Bostock
+Copyright 2010-2026 Mike Bostock
 
 Permission to use, copy, modify, and/or distribute this software for any purpose
 with or without fee is hereby granted, provided that the above copyright notice
@@ -333,10 +333,10 @@ TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF
 THIS SOFTWARE.
 ```
 
-## d3-drag 3.0.0
+## d3-drag 3.0.1
 
 ```text
-Copyright 2010-2021 Mike Bostock
+Copyright 2010-2026 Mike Bostock
 
 Permission to use, copy, modify, and/or distribute this software for any purpose
 with or without fee is hereby granted, provided that the above copyright notice
@@ -351,10 +351,10 @@ TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF
 THIS SOFTWARE.
 ```
 
-## d3-ease 3.0.1
+## d3-ease 3.0.2
 
 ```text
-Copyright 2010-2021 Mike Bostock
+Copyright 2010-2026 Mike Bostock
 Copyright 2001 Robert Penner
 All rights reserved.
 
@@ -384,10 +384,10 @@ ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-## d3-interpolate 3.0.1
+## d3-interpolate 3.0.2
 
 ```text
-Copyright 2010-2021 Mike Bostock
+Copyright 2010-2026 Mike Bostock
 
 Permission to use, copy, modify, and/or distribute this software for any purpose
 with or without fee is hereby granted, provided that the above copyright notice
@@ -402,10 +402,10 @@ TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF
 THIS SOFTWARE.
 ```
 
-## d3-selection 3.0.0
+## d3-selection 3.0.1
 
 ```text
-Copyright 2010-2021 Mike Bostock
+Copyright 2010-2026 Mike Bostock
 
 Permission to use, copy, modify, and/or distribute this software for any purpose
 with or without fee is hereby granted, provided that the above copyright notice
@@ -420,10 +420,10 @@ TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF
 THIS SOFTWARE.
 ```
 
-## d3-timer 3.0.1
+## d3-timer 3.0.2
 
 ```text
-Copyright 2010-2021 Mike Bostock
+Copyright 2010-2026 Mike Bostock
 
 Permission to use, copy, modify, and/or distribute this software for any purpose
 with or without fee is hereby granted, provided that the above copyright notice
@@ -438,10 +438,10 @@ TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF
 THIS SOFTWARE.
 ```
 
-## d3-transition 3.0.1
+## d3-transition 3.0.2
 
 ```text
-Copyright 2010-2021 Mike Bostock
+Copyright 2010-2026 Mike Bostock
 
 Permission to use, copy, modify, and/or distribute this software for any purpose
 with or without fee is hereby granted, provided that the above copyright notice
@@ -456,10 +456,10 @@ TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF
 THIS SOFTWARE.
 ```
 
-## d3-zoom 3.0.0
+## d3-zoom 3.0.1
 
 ```text
-Copyright 2010-2021 Mike Bostock
+Copyright 2010-2026 Mike Bostock
 
 Permission to use, copy, modify, and/or distribute this software for any purpose
 with or without fee is hereby granted, provided that the above copyright notice
@@ -827,6 +827,32 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
+## react-compiler-runtime 1.0.0
+
+```text
+MIT License
+
+Copyright (c) Meta Platforms, Inc. and affiliates.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
 ## react-dom 19.3.1
 
 ```text
@@ -905,33 +931,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## use-sync-external-store 1.7.0
-
-```text
-MIT License
-
-Copyright (c) Meta Platforms, Inc. and affiliates.
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-```
-
-## zustand 4.5.7
+## zustand 5.1.1
 
 ```text
 MIT License

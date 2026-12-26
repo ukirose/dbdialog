@@ -425,6 +425,21 @@ test('the right button, held, moves the diagram from over a box too', async ({ p
   await expect(page.locator('.tnode.is-selected')).toHaveCount(0);
 });
 
+test('the pointer over an empty place says what it does', async ({ page }) => {
+  const pointer = () =>
+    page
+      .locator('.react-flow__pane')
+      .evaluate((el) => [getComputedStyle(el).cursor, getComputedStyle(el, '::before').cursor]);
+  const [x, y] = await emptyPlace(page);
+  await page.mouse.move(x, y);
+  await page.mouse.down({ button: 'right' });
+  await page.mouse.move(x + 30, y + 10, { steps: 3 });
+  await expect.poll(pointer).toEqual(['grabbing', 'grabbing']);
+  await page.mouse.up({ button: 'right' });
+  await page.keyboard.press('c');
+  await expect.poll(pointer).toEqual(['crosshair', 'crosshair']);
+});
+
 test('a foreign key can be given up, and the view moved while it is made', async ({ page }) => {
   const before = read();
   const says = page.locator('.line-preview');
