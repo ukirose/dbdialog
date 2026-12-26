@@ -101,8 +101,7 @@ export interface JoinEnd {
 }
 
 export type Join =
-  | ({ ok: true } & NewReference)
-  | { ok: false; problem: Problem | null; exists: boolean };
+  ({ ok: true } & NewReference) | { ok: false; problem: Problem | null; exists: boolean };
 
 const NOT = { ok: false, problem: null, exists: false } as const;
 

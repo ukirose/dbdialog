@@ -1,5 +1,5 @@
 {
-  "$schema": "https://biomejs.dev/schemas/2.6.2/schema.json",
+  "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
   "files": {
     "includes": ["**", "!dist", "!node_modules", "!test-results", "!playwright-report", "!**/*.md"]
   },
@@ -13,6 +13,9 @@
     "enabled": true,
     "rules": {
       "preset": "recommended",
+      "style": {
+        "noDescendingSpecificity": "off"
+      },
       "a11y": {
         "noLabelWithoutControl": {
           "level": "error",
