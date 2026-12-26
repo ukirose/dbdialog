@@ -1425,6 +1425,12 @@ test('a box that grows pushes the others away, but not while a column is being w
   expect(read()).toBe(written);
   // Its own place stays in the file, and it goes back there when there is room again.
   expect(savedLayout().tables?.member_addresses).toMatchObject(below);
+  // Opened again, it is aside from the start, and in view.
+  const pushed = await place('member_addresses');
+  await page.reload();
+  await expect(page.locator('.app[data-fitted="true"]')).toBeVisible();
+  expect(await place('member_addresses')).toEqual(pushed);
+  await expect(node(page, 'member_addresses').locator('.tkeys')).toBeInViewport();
   writeFileSync(file, original);
   await expect.poll(() => place('member_addresses')).toEqual(below);
 });
