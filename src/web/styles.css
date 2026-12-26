@@ -280,6 +280,8 @@ body {
   --xy-minimap-mask-background-color: color-mix(in srgb, var(--bgColor-inset) 75%, transparent);
   --xy-minimap-node-background-color: var(--bgColor-neutral-muted);
   --xy-attribution-background-color: transparent;
+  --xy-selection-background-color: rgba(0, 89, 220, 0.08);
+  --xy-selection-border: 1px dotted rgba(0, 89, 220, 0.8);
 }
 
 .react-flow__minimap {
