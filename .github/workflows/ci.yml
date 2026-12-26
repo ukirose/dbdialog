@@ -8,10 +8,16 @@ on:
 permissions:
   contents: read
 
+# A new push to a pull request stops the checks of the one before it.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   test:
     name: Lint, types, unit tests (Node ${{ matrix.node }})
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     strategy:
       matrix:
         node: [22, 24]
@@ -31,6 +37,7 @@ jobs:
   e2e:
     name: Browser tests (Chrome)
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
         with:
@@ -41,10 +48,19 @@ jobs:
       - run: npm ci
       # Builds, then drives the Chrome installed on the runner.
       - run: npm run test:e2e
+      # Pictures and traces; "npx playwright show-trace <trace.zip>" opens one.
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: browser-tests
+          path: test-results/
+          if-no-files-found: ignore
+          retention-days: 7
 
   mysql:
     name: Fixtures in MySQL 8.0 (Docker)
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
         with:

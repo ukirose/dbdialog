@@ -20,6 +20,9 @@ export default defineConfig({
     // The installed Chrome: no browser download is needed.
     channel: 'chrome',
     viewport: { width: 1600, height: 1000 },
+    // For a test that failed. A trace costs time, so only where nobody can look.
+    screenshot: 'only-on-failure',
+    trace: process.env.CI ? 'retain-on-failure' : 'off',
   },
   webServer: {
     command: `node dist/cli.mjs "${process.env.DBDIALOG_E2E_FILE}" --port ${PORT}`,
