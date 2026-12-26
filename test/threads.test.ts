@@ -9,6 +9,7 @@ import { createApp, listen } from '../src/server/http';
 import { announce, announced } from '../src/server/registry';
 import type { State } from '../src/server/state';
 import { SchemaFile } from '../src/server/state';
+import { ThreadStore } from '../src/server/threads';
 import { fixture } from './helpers';
 
 const status = {
@@ -292,6 +293,13 @@ describe('comments and suggested edits', () => {
       off();
       other.stop();
     }
+  });
+
+  it('does not take the comments it starts with for news', async () => {
+    await post('', { spot: status, text: 'x' });
+    const store = new ThreadStore(path);
+    expect(store.all()).toHaveLength(1);
+    expect(store.news()).toBe(false);
   });
 
   it('asks the next DBdialog of the schema when one does not answer', async () => {

@@ -8,7 +8,7 @@ let settling: ReturnType<typeof setTimeout> | undefined;
 
 /**
  * On macOS all watches of a process share one stream of events. It starts anew
- * when a watch starts or stops, and what changes just then is never reported.
+ * when a watch starts or stops, and what changes just then may never be reported.
  * So each file is looked at once more after that.
  */
 function lookAgain() {
