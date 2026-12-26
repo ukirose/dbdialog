@@ -1342,6 +1342,45 @@ test('boxes move on a grid, and rows brought to one height are joined by a strai
   expect(await path.evaluate((el) => (el as SVGPathElement).getBBox().height)).toBeLessThan(1);
 });
 
+test('a box let go on another goes beside it, and the keys stop there', async ({ page }) => {
+  const at = (name: string) =>
+    node(page, name).evaluate((el) => {
+      const { e, f } = new DOMMatrix((el as HTMLElement).style.transform);
+      const { offsetWidth: w, offsetHeight: h } = el as HTMLElement;
+      return { x: e, y: f, w, h };
+    });
+  const apart = async () => {
+    const [a, b] = [await at('tenants'), await at('members')];
+    return Math.max(b.x - a.x - a.w, a.x - b.x - b.w, b.y - a.y - a.h, a.y - b.y - b.h);
+  };
+  const from = await at('tenants');
+  const [x, y] = await middle(node(page, 'tenants').locator('.thead-name'));
+  const [x2, y2] = await middle(node(page, 'members').locator('.thead-name'));
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x2, y2, { steps: 5 });
+  // On the way it goes over the other box.
+  expect(await apart()).toBeLessThan(0);
+  await page.mouse.up();
+  await expect.poll(apart).toBeGreaterThanOrEqual(8);
+  expect(await apart()).toBeLessThan(16);
+  const { x: left, y: top } = await at('tenants');
+  await expect.poll(() => savedLayout().tables?.tenants).toMatchObject({ x: left, y: top });
+
+  // It is right above the other one: the keys do not move it down, and up they do.
+  await node(page, 'tenants').locator('.thead-name').click();
+  await page.keyboard.press('Shift+ArrowDown');
+  await page.keyboard.press('Shift+ArrowUp');
+  await expect.poll(async () => (await at('tenants')).y).toBe(top - 8);
+  await page.keyboard.press('Shift+ArrowDown');
+  await page.keyboard.press('Shift+ArrowDown');
+  await expect.poll(async () => (await at('tenants')).y).toBe(top);
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Control+z');
+  await page.keyboard.press('Control+z');
+  await expect.poll(() => at('tenants')).toEqual(from);
+});
+
 test('the wheel zooms where the pointer is; with a touchpad, two fingers move the diagram', async ({
   page,
 }) => {
@@ -1566,6 +1605,7 @@ test('Ctrl+Z takes back edits, deletions and moves, and Shift does them again', 
   await page.keyboard.press('Enter');
   await expect.poll(read).toContain('DECIMAL(9,2)');
   await expect(page.locator('.cell-input')).toHaveCount(0);
+  await still(page); // Editing zooms in.
   // Deleted at once, with a way back beside the news.
   await node(page, 'loan_files').hover();
   await node(page, 'loan_files').locator('.thead-menu').click();

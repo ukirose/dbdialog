@@ -1642,6 +1642,11 @@ body {
 
 /* ---------- Comments and suggested edits ---------- */
 
+/* For a moment, to measure it (App.tsx): a selected box without its buttons. */
+.tnode.is-resting :is(.tadd, .tkey-add, .tkeys:not(:has(.tkey))) {
+  display: none;
+}
+
 /* Several tables framed at once: what adds to one table is out of the way, and
    a box does not grow while the frame is drawn. */
 .canvas:is(.has-group, :has(.react-flow__selection)) :is(.tadd, .tkey-add) {

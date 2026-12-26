@@ -73,6 +73,7 @@ import {
 } from './comments/spots';
 import { TalkCard, type ThreadActions, ThreadList } from './comments/Threads';
 import { elementsOf, mark, markQuotes } from './comments/targets';
+import { runsInto, shiftToFree } from './diagram/apart';
 import { CanvasToolbar } from './diagram/CanvasToolbar';
 import { assignFkColors, fkKey, fkMuted } from './diagram/colors';
 import { type DiagramActions, DiagramContext, type EditField } from './diagram/context';
@@ -205,7 +206,10 @@ const KEY_HIGHLIGHT: Record<string, string> = {
 };
 const INTEGER = /^(tiny|small|medium|big)?int(eger)?\b/i;
 
-/** A box as the page drew it (its rows included), or an estimate when it is not drawn. */
+/**
+ * A box as the page draws it while it is not selected (its rows included), or
+ * an estimate when it is not drawn.
+ */
 function measure(tbl: ViewTable, showComments: boolean): Measured {
   const el = document.querySelector<HTMLElement>(
     `.react-flow__node[data-id="${CSS.escape(tbl.name)}"] .tnode`,
@@ -216,7 +220,11 @@ function measure(tbl: ViewTable, showComments: boolean): Measured {
       // offsetTop counts from inside the 1px border; positions count from outside it.
       rows[r.dataset.column ?? ''] = 1 + r.offsetTop + r.offsetHeight / 2;
     }
-    return { width: el.offsetWidth, height: el.offsetHeight, rows };
+    // Without the buttons of a selected box. Nothing is painted in between.
+    el.classList.add('is-resting');
+    const size = { width: el.offsetWidth, height: el.offsetHeight };
+    el.classList.remove('is-resting');
+    return { ...size, rows };
   }
   const size = nodeSize(tbl, showComments);
   return {
@@ -1345,15 +1353,34 @@ function Diagram() {
   const onDragStart = (moving: AnyNode[]) => {
     dragged.current = placesOf(moving.filter((n) => n.type === 'table').map((n) => n.id));
   };
+  /** The named boxes as they are when not selected, and the others. */
+  const restingBoxes = (names: string[]) => {
+    const all = tables.flatMap((x) => {
+      const at = flow.getNode(x.name)?.position;
+      return at ? [{ ...measure(x, showComments), ...at, name: x.name }] : [];
+    });
+    return [
+      all.filter((b) => names.includes(b.name)),
+      all.filter((b) => !names.includes(b.name)),
+    ] as const;
+  };
+  /** Boxes let go on others go to the nearest free place. */
   const onDragStop = (moved: AnyNode[]) => {
     const places = dragged.current;
-    const boxes = moved.filter((n) => {
+    const moving = moved.filter((n) => {
       const from = places[n.id];
       return from && (from.x !== n.position.x || from.y !== n.position.y);
     });
-    if (boxes.length === 0) return;
-    done({ kind: 'layout', places });
-    saveLayout(Object.fromEntries(boxes.map((n) => [n.id, n.position])));
+    if (moving.length === 0) return;
+    const by = shiftToFree(...restingBoxes(moving.map((n) => n.id)));
+    const to = Object.fromEntries(
+      moving.map((n) => [n.id, { x: n.position.x + by.x, y: n.position.y + by.y }]),
+    );
+    setNodes((prev) => prev.map((n) => ({ ...n, position: to[n.id] ?? n.position })));
+    saveLayout(to);
+    // Back where they were: nothing to undo.
+    if (moving.some((n) => to[n.id]?.x !== places[n.id]?.x || to[n.id]?.y !== places[n.id]?.y))
+      done({ kind: 'layout', places });
   };
 
   const selectedTable = tables.find((x) => x.name === selected) ?? null;
@@ -1361,11 +1388,13 @@ function Diagram() {
   const nudged = useRef({ names: '', at: 0, save: 0 });
   /** Moves boxes by steps of the grid. Steps close together are taken back at once. */
   const nudge = (names: string[], dx: number, dy: number) => {
+    const move = (p: Position) => ({ x: p.x + dx * GRID, y: p.y + dy * GRID });
+    const [now, others] = restingBoxes(names);
+    if (runsInto(now, { x: dx * GRID, y: dy * GRID }, others)) return;
     const last = nudged.current;
     const key = names.join('\0');
     if (last.names !== key || Date.now() - last.at > 1000)
       done({ kind: 'layout', places: placesOf(names) });
-    const move = (p: Position) => ({ x: p.x + dx * GRID, y: p.y + dy * GRID });
     setNodes((prev) =>
       prev.map((n) => (names.includes(n.id) ? { ...n, position: move(n.position) } : n)),
     );
