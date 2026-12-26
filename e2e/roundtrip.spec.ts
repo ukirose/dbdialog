@@ -1887,10 +1887,20 @@ test('a suggested table appears once it is applied, and keeps its place', async 
       const { e, f } = new DOMMatrix((el as HTMLElement).style.transform);
       return [Math.round(e), Math.round(f)];
     });
-  const at = await place();
+  // It makes room, or is given some, a moment after it appears.
+  let at: number[] = [];
   await expect
-    .poll(async () => (await (await page.request.get('/api/state')).json()).layout.tables.notes)
-    .toBeTruthy();
+    .poll(
+      async () => {
+        const was = at;
+        at = await place();
+        const { layout } = await (await page.request.get('/api/state')).json();
+        const saved = layout.tables.notes;
+        return [was, saved && [saved.x, saved.y]].every((p) => String(p) === String(at));
+      },
+      { intervals: [250] },
+    )
+    .toBe(true);
   await page.reload();
   await expect(page.locator('.app[data-fitted="true"]')).toBeVisible();
   expect(await place()).toEqual(at);
