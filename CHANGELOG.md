@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Boxes move by whole rows (24px, before 8px), and the background is plain. While a box is moved, lines show where it can go, and an outline where it will. A layout saved before opens on the new grid; _Auto layout_ routes its lines anew.
+- Boxes move by whole rows (24px, before 8px), and the background is plain. While a box is moved, lines show where it can go, and an outline where it will. A layout saved before opens on the new grid. Its lines may run behind boxes until _Auto layout_ routes them anew.
 - A box let go on another one goes to the nearest free place, and one moved with the keys stops beside it.
 - A box that grows, because of a new column or a wider box, pushes the others away. So does one that overlaps another in a saved layout.
 - A new table appears where it was written, not at the right of the diagram.
