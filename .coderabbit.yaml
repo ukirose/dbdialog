@@ -11,3 +11,6 @@ reviews:
       instructions: |
         The page works at a width of 680px.
         Every text on the page is in both src/locales/en.ts and src/locales/ja.ts.
+    - path: "src/locales/**"
+      instructions: |
+        A text says the same in en.ts and ja.ts: a change to one changes the other.
