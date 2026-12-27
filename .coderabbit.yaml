@@ -1,0 +1,16 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+reviews:
+  path_filters:
+    - "!THIRD-PARTY-NOTICES.md" # written by "npm run notices"
+  path_instructions:
+    - path: "src/**"
+      instructions: |
+        An edit changes only its target: every other byte of schema.sql stays.
+        Nothing that MySQL 8.0 refuses is written.
+    - path: "src/web/**"
+      instructions: |
+        The page works at a width of 680px.
+        Every text on the page is in both src/locales/en.ts and src/locales/ja.ts.
+    - path: "src/locales/**"
+      instructions: |
+        A text says the same in en.ts and ja.ts: a change to one changes the other.
