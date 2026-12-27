@@ -69,7 +69,8 @@ export function LoosePins(props: { pins: Pin[]; layout: unknown; writing: Place 
   useLayoutEffect(() => {
     const next: typeof corners = {};
     for (const pin of pins) {
-      const at = pin.spot.place ?? cornerOf(pin, screenToFlowPosition);
+      const at =
+        pin.spot.place ?? cornerOf(pin, (p) => screenToFlowPosition(p, { snapToGrid: false }));
       if (at) next[pin.ids.join()] = { x: Math.round(at.x), y: Math.round(at.y) };
     }
     setCorners((had) => (JSON.stringify(had) === JSON.stringify(next) ? had : next));

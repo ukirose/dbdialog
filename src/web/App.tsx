@@ -22,8 +22,6 @@ import {
   VisuallyHidden,
 } from '@primer/react';
 import {
-  Background,
-  BackgroundVariant,
   ConnectionMode,
   type EdgeMouseHandler,
   type NodeMouseHandler,
@@ -92,13 +90,12 @@ import {
   autoLayout,
   boxBeside,
   boxRows,
-  DOT,
-  GRID,
   nodeSize,
   placeNew,
   rowCenter,
   SMALL,
-  toGrid,
+  STEP,
+  toStep,
 } from './diagram/geometry';
 import { LinePreview, usePointer } from './diagram/LinePreview';
 import { Markers } from './diagram/Markers';
@@ -227,8 +224,7 @@ function measure(tbl: ViewTable, showComments: boolean): Measured {
   if (el && el.offsetWidth > 0) {
     const rows: Record<string, number> = {};
     for (const r of el.querySelectorAll<HTMLElement>('.trow[data-column]')) {
-      // offsetTop counts from inside the 1px border; positions count from outside it.
-      rows[r.dataset.column ?? ''] = 1 + r.offsetTop + r.offsetHeight / 2;
+      rows[r.dataset.column ?? ''] = r.offsetTop + r.offsetHeight / 2;
     }
     return { ...restingSize(el), rows };
   }
@@ -766,8 +762,8 @@ function Diagram() {
             id: x.name,
             type: 'table',
             position: {
-              x: toGrid(placed[x.name]?.x ?? 0),
-              y: toGrid(placed[x.name]?.y ?? 0),
+              x: toStep(placed[x.name]?.x ?? 0),
+              y: toStep(placed[x.name]?.y ?? 0),
             },
             data: {
               table: x,
@@ -805,7 +801,7 @@ function Diagram() {
           ...(p ?? {}),
           id: NEW_TABLE,
           type: 'newTable',
-          position: p?.position ?? { x: toGrid(newTableAt.x), y: toGrid(newTableAt.y) },
+          position: p?.position ?? { x: toStep(newTableAt.x), y: toStep(newTableAt.y) },
           data: { lang },
           selected: false,
         } as NewTableNodeType);
@@ -871,8 +867,8 @@ function Diagram() {
         prev.map((n) => ({
           ...n,
           position: {
-            x: toGrid(auto[n.id]?.x ?? n.position.x),
-            y: toGrid(auto[n.id]?.y ?? n.position.y),
+            x: toStep(auto[n.id]?.x ?? n.position.x),
+            y: toStep(auto[n.id]?.y ?? n.position.y),
           },
         })),
       );
@@ -1467,9 +1463,9 @@ function Diagram() {
   const nudged = useRef({ names: '', at: 0, save: 0 });
   /** Moves boxes by steps of the grid. Steps close together are taken back at once. */
   const nudge = (names: string[], dx: number, dy: number) => {
-    const move = (p: Position) => ({ x: p.x + dx * GRID, y: p.y + dy * GRID });
+    const move = (p: Position) => ({ x: p.x + dx * STEP, y: p.y + dy * STEP });
     const [now, others] = parted(names);
-    if (runsInto(now, { x: dx * GRID, y: dy * GRID }, others)) return;
+    if (runsInto(now, { x: dx * STEP, y: dy * STEP }, others)) return;
     const from = placesOf(names);
     const were = keepAside(names);
     const last = nudged.current;
@@ -1700,7 +1696,7 @@ function Diagram() {
 
   /** An empty place of the diagram, and up to two tables that are near it. */
   const placeAt = (clientX: number, clientY: number) => {
-    const { x, y } = flow.screenToFlowPosition({ x: clientX, y: clientY });
+    const { x, y } = flow.screenToFlowPosition({ x: clientX, y: clientY }, { snapToGrid: false });
     const away = (b: Box) =>
       Math.hypot(Math.max(b.x - x, 0, x - b.x - b.width), Math.max(b.y - y, 0, y - b.y - b.height));
     const near = Object.entries(boxes)
@@ -1991,18 +1987,12 @@ function Diagram() {
               panOnScrollSpeed={1}
               snapToGrid
               selectionMode={SelectionMode.Partial}
-              snapGrid={[GRID, GRID]}
+              snapGrid={[STEP, STEP]}
               deleteKeyCode={null}
               ariaLabelConfig={ariaLabels}
               minZoom={0.1}
               maxZoom={2}
             >
-              <Background
-                variant={BackgroundVariant.Dots}
-                gap={GRID}
-                offset={GRID / 2 + DOT / 2}
-                size={DOT}
-              />
               <OverviewMap />
               {linking && !linking.clicked && (
                 <LinePreview

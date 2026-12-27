@@ -22,6 +22,7 @@ import {
   type PointerEvent,
   useContext,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
 } from 'react';
@@ -30,7 +31,7 @@ import { PinPlace } from '../comments/Pins';
 import { about, columnThing, keyThing, type Pin, tableThing } from '../comments/spots';
 import { t } from '../i18n';
 import { type ColumnValues, type DiagramActions, DiagramContext, type EditField } from './context';
-import { boxRows, listedKeys, nameParts, nameWidths, SMALL, toGrid } from './geometry';
+import { boxRows, listedKeys, nameParts, nameWidths, SMALL, toStep, upToStep } from './geometry';
 import { allowsNull, ColumnMarks, KeyMark, NullMark, OptionalNote } from './marks';
 import { alternateKeys, columnAlternateKeys, isDependent } from './notation';
 
@@ -445,6 +446,21 @@ function draftAnchor(tbl: ViewTable, rest: ViewColumn[], after: string | null): 
 }
 
 /**
+ * Brings a box to whole steps, from what its content or the user makes it: its
+ * width, and the height of its head, so that both sides and every row are on
+ * the grid. The rest of it is as high as that already (styles.css).
+ */
+function fitToSteps(box: HTMLElement) {
+  box.style.minWidth = '';
+  box.style.minWidth = `${upToStep(Number.parseFloat(getComputedStyle(box).width))}px`;
+  // After the width, which says where the description breaks.
+  const head = box.querySelector<HTMLElement>('.thead');
+  if (!head) return;
+  head.style.minHeight = '';
+  head.style.minHeight = `${upToStep(Number.parseFloat(getComputedStyle(head).height))}px`;
+}
+
+/**
  * A table: one row per column, its cells lined up in columns across the rows,
  * never wrapped (the box grows instead). The primary key columns come first,
  * above a line, as IE and IDEF1X draw an entity. Lines run from row to row, so
@@ -498,6 +514,24 @@ export const TableNode = memo(function TableNode({ data, selected }: NodeProps<T
     return () => window.removeEventListener('keydown', onKey);
   }, [data.picking, act]);
 
+  // Not at every drawing: pointing at a box draws all of them anew, in other colors only.
+  const pinned = Object.keys(data.pins).join('\0');
+  // biome-ignore lint/correctness/useExhaustiveDependencies: all that can change the size of the box
+  useLayoutEffect(() => {
+    if (box.current) fitToSteps(box.current);
+  }, [
+    tbl,
+    pinned,
+    data.notation,
+    data.showComments,
+    data.lang,
+    data.width,
+    data.problems,
+    data.editing,
+    data.draft,
+    data.picking,
+  ]);
+
   const onResize = (e: PointerEvent<HTMLDivElement>) => {
     const el = box.current;
     if (!el) return;
@@ -510,9 +544,10 @@ export const TableNode = memo(function TableNode({ data, selected }: NodeProps<T
     const startW = el.getBoundingClientRect().width / zoom;
     let w = startW;
     const move = (ev: globalThis.PointerEvent) => {
-      w = toGrid(Math.max(160, startW + (ev.clientX - startX) / zoom));
+      w = toStep(Math.max(168, startW + (ev.clientX - startX) / zoom));
       el.style.width = `${w}px`;
       el.classList.add('has-width');
+      fitToSteps(el);
     };
     const up = () => {
       handle.removeEventListener('pointermove', move);
