@@ -1771,6 +1771,7 @@ body {
 /* On no box: beside a line, at the corner of an area, or with its tip on an empty place. */
 .loose-pin {
   position: absolute;
+  display: flex; /* no higher than the pin: no room for a line of text */
   z-index: 1;
   pointer-events: all;
   transform: translate(-50%, -50%);
