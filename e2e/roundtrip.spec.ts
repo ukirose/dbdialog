@@ -1378,6 +1378,73 @@ test('a description of any length leaves the rows on the grid, and shows in full
   expect(await offGrid(page)).toEqual([]);
 });
 
+test('while a box is moved, lines show where it can go and an outline where it will', async ({
+  page,
+}) => {
+  const lines = page.locator('.react-flow__background');
+  const landing = page.locator('.landing');
+  const outline = () =>
+    landing.evaluate((el) => {
+      const { offsetLeft: x, offsetTop: y, offsetWidth: w, offsetHeight: h } = el as HTMLElement;
+      return { x, y, w, h };
+    });
+  await expect(page.locator('.react-flow__pane')).toBeVisible();
+  await expect(lines).toHaveCount(0);
+
+  // To a free place, and then onto another box.
+  await relaid(page);
+  const from = await boxOf(page, 'tenants');
+  const [x, y] = await middle(node(page, 'tenants').locator('.thead-name'));
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x, y + 100, { steps: 5 });
+  await expect(landing).toHaveCount(1);
+  const free = await boxOf(page, 'tenants');
+  expect(free.y).toBeGreaterThan(from.y);
+  expect(await outline()).toEqual(free);
+  // The lines run where the sides of the boxes can be.
+  const [step, ...at] = await lines.evaluate((svg) => {
+    const pattern = svg.querySelector('pattern') as SVGPatternElement;
+    const line = (svg.querySelector('path') as SVGPathElement).getBBox();
+    const shift = pattern.patternTransform.baseVal.getItem(0).matrix;
+    const view = new DOMMatrix(
+      (document.querySelector('.react-flow__viewport') as HTMLElement).style.transform,
+    );
+    const size = pattern.width.baseVal.value;
+    return [
+      size / view.a,
+      // The line down the tile is in its middle, and so is the one across.
+      (pattern.x.baseVal.value + shift.e + line.width / 2 - view.e) / view.a,
+      (pattern.y.baseVal.value + shift.f + line.height / 2 - view.f) / view.a,
+    ];
+  });
+  expect(step).toBeCloseTo(24);
+  // Half a pixel in: the border of a box is a pixel wide.
+  for (const one of at) expect((one - 0.5) / 24).toBeCloseTo(Math.round((one - 0.5) / 24));
+
+  await page.mouse.move(...(await middle(node(page, 'members').locator('.thead-name'))), {
+    steps: 5,
+  });
+  const over = await boxOf(page, 'tenants');
+  await expect.poll(outline).not.toMatchObject({ x: over.x, y: over.y });
+  const there = await outline();
+  await page.mouse.up();
+  await expect.poll(() => boxOf(page, 'tenants')).toEqual(there);
+  await expect(lines).toHaveCount(0);
+  await expect(landing).toHaveCount(0);
+  expect(await offGrid(page)).toEqual([]);
+
+  // Deleted in the file while it is moved: nothing of the move stays.
+  await page.mouse.move(...(await middle(node(page, 'member_codes').locator('.thead-name'))));
+  await page.mouse.down();
+  await page.mouse.move(x, y - 60, { steps: 5 });
+  await expect(lines).toHaveCount(1);
+  writeFileSync(file, original.replace(/CREATE TABLE `?member_codes`?[^;]*;/, ''));
+  await expect(node(page, 'member_codes')).toHaveCount(0);
+  await expect(lines).toHaveCount(0);
+  await page.mouse.up();
+});
+
 test('a layout saved in smaller steps opens on the grid, apart, and is not written', async ({
   page,
 }) => {

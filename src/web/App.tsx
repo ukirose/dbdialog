@@ -97,6 +97,7 @@ import {
   STEP,
   toStep,
 } from './diagram/geometry';
+import { type Landed, Landing } from './diagram/Landing';
 import { LinePreview, usePointer } from './diagram/LinePreview';
 import { Markers } from './diagram/Markers';
 import { NewTableNode, type NewTableNodeType } from './diagram/NewTableNode';
@@ -1368,8 +1369,15 @@ function Diagram() {
     setNodes((prev) => prev.map((n) => ({ ...n, selected: names.has(n.id) })));
   };
   const dragged = useRef<Places>({});
+  /** While boxes are moved: where they go if they are let go now. */
+  const [landing, setLanding] = useState<Landed[] | null>(null);
+  // React Flow does not say that a move is over when the box is deleted in the file meanwhile.
+  useEffect(() => {
+    setLanding((was) => (was?.every((b) => tables.some((x) => x.name === b.name)) ? was : null));
+  }, [tables]);
   const onDragStart = (moving: AnyNode[]) => {
     dragged.current = placesOf(moving.filter((n) => n.type === 'table').map((n) => n.id));
+    setLanding(landingOf(moving));
   };
   /** Every box on the page, as it is when not selected. */
   const restingBoxes = () => {
@@ -1438,19 +1446,25 @@ function Diagram() {
     return were;
   };
 
-  /** Boxes let go on others go to the nearest free place. */
+  const isElsewhere = ({ id, position }: AnyNode) => {
+    const from = dragged.current[id];
+    return from !== undefined && (from.x !== position.x || from.y !== position.y);
+  };
+  /** Boxes let go on others go to the nearest free place; those not moved yet stay. */
+  const landingOf = (moving: AnyNode[]): Landed[] => {
+    const at = new Map(moving.map((n) => [n.id, n.position]));
+    const [now, others] = parted([...at.keys()]);
+    const boxes = now.map((b) => ({ ...b, ...at.get(b.name) }));
+    const by = moving.some(isElsewhere) ? shiftToFree(boxes, others) : { x: 0, y: 0 };
+    return boxes.map((b) => ({ ...b, x: b.x + by.x, y: b.y + by.y }));
+  };
   const onDragStop = (moved: AnyNode[]) => {
+    setLanding(null);
     const places = dragged.current;
-    const moving = moved.filter((n) => {
-      const from = places[n.id];
-      return from && (from.x !== n.position.x || from.y !== n.position.y);
-    });
+    const moving = moved.filter(isElsewhere);
     if (moving.length === 0) return;
+    const to = Object.fromEntries(landingOf(moving).map(({ name, x, y }) => [name, { x, y }]));
     const were = keepAside(moving.map((n) => n.id));
-    const by = shiftToFree(...parted(moving.map((n) => n.id)));
-    const to = Object.fromEntries(
-      moving.map((n) => [n.id, { x: n.position.x + by.x, y: n.position.y + by.y }]),
-    );
     setNodes((prev) => prev.map((n) => ({ ...n, position: to[n.id] ?? n.position })));
     saveLayout(to);
     // Back where they were: nothing to undo.
@@ -1963,8 +1977,10 @@ function Diagram() {
                 });
               }}
               onNodeDragStart={(_e, _n, moving) => onDragStart(moving)}
+              onNodeDrag={(_e, _n, moving) => setLanding(landingOf(moving))}
               onNodeDragStop={(_e, _n, moved) => onDragStop(moved)}
               onSelectionDragStart={(_e, moving) => onDragStart(moving)}
+              onSelectionDrag={(_e, moving) => setLanding(landingOf(moving))}
               onSelectionDragStop={(_e, moved) => onDragStop(moved)}
               onNodeMouseEnter={(_e, n) =>
                 n.type === 'table' && !commenting && setHover({ kind: 'table', name: n.id })
@@ -1993,6 +2009,7 @@ function Diagram() {
               minZoom={0.1}
               maxZoom={2}
             >
+              {landing && <Landing boxes={landing} />}
               <OverviewMap />
               {linking && !linking.clicked && (
                 <LinePreview

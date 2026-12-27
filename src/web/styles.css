@@ -294,6 +294,7 @@ body {
 
 .react-flow {
   --xy-background-color: var(--bgColor-inset);
+  --xy-background-pattern-color: color-mix(in srgb, var(--borderColor-muted) 65%, transparent);
   --xy-edge-stroke: var(--fgColor-muted);
   --xy-connectionline-stroke: var(--fgColor-accent);
   --xy-connectionline-stroke-width: 2;
@@ -1681,8 +1682,18 @@ body {
   display: none;
 }
 
-.react-flow__node-table.dragging :is(.thead-menu, .row-menu) {
+.canvas:has(.landing) :is(.thead-menu, .row-menu, .tresize) {
   visibility: hidden;
+}
+
+/* Where a box goes when it is let go now: under the boxes, and drawn around the
+   place, so that it shows also when the box is there already. */
+.landing {
+  position: absolute;
+  z-index: -1;
+  background: var(--bgColor-accent-muted);
+  outline: dashed var(--borderColor-accent-emphasis);
+  pointer-events: none;
 }
 
 /* Several tables framed at once: what adds to one table is out of the way, and
