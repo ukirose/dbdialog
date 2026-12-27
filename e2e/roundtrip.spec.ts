@@ -197,7 +197,7 @@ test('while a foreign key is made, the diagram shows what a click will write', a
   await linkFrom(page, 'loans', 'member_id');
   await page.mouse.move(...(await emptyPlace(page)), { steps: 4 });
   await expect(says).toHaveText('Foreign key: click the other column or table (Esc to stop)');
-  // As the finished lines are: dashed, square, and on the dots of the background.
+  // As the finished lines are: dashed, square, and on the grid.
   await expect(line).toHaveCSS('stroke-dasharray', '5px, 4px');
   const path = (await line.getAttribute('d')) ?? '';
   const points = [...path.matchAll(/(?:M|L|Q [^ ]+) ([-\d.]+),([-\d.]+)/g)].map((m) => [
@@ -205,7 +205,7 @@ test('while a foreign key is made, the diagram shows what a click will write', a
     Number(m[2]),
   ]);
   const [x, y] = points.at(-1) as [number, number];
-  expect([x % 8, y % 8].map(Math.abs)).toEqual([0, 0]);
+  expect([x % 12, y % 12].map(Math.abs)).toEqual([0, 0]);
   await expect(chosen).toHaveCount(0);
 
   // Over a column it can end at: the foreign key itself, as it will be.
@@ -1199,7 +1199,7 @@ test('in the comment mode a click comments on what it hits, whatever it is, and 
   const pin = await page.locator('.loose-pin.is-place .pin').boundingBox();
   expect(
     Math.hypot((pin?.x ?? 0) - empty[0], (pin?.y ?? 0) + (pin?.height ?? 0) - empty[1]),
-  ).toBeLessThan(4);
+  ).toBeLessThan(2);
   // No click chose a table or opened a field.
   await row.locator('.cell-type').dblclick();
   await expect(page.locator('.tnode.is-selected, .cell-input')).toHaveCount(0);
@@ -1294,37 +1294,37 @@ test('words selected in the SQL of a table are commented on as they are', async 
   await clearThreads(page);
 });
 
-test('boxes move on a grid, and rows brought to one height are joined by a straight line', async ({
+/** Every box where the automatic layout puts it. */
+async function relaid(page: Page) {
+  await display(page, 'menuitem', 'Auto layout');
+  await expect(page.getByRole('status')).toContainText('Undo');
+  await still(page);
+}
+
+/** Where a box is in the diagram, and how large, in its own pixels. */
+const boxOf = (page: Page, name: string) =>
+  node(page, name).evaluate((el) => {
+    const { e, f } = new DOMMatrix((el as HTMLElement).style.transform);
+    return { x: e, y: f, w: (el as HTMLElement).offsetWidth, h: (el as HTMLElement).offsetHeight };
+  });
+
+/** What of the boxes is not on the grid of whole rows: their sides, and the top of every row. */
+const offGrid = (page: Page) =>
+  page.locator('.react-flow__node-table').evaluateAll((els) =>
+    (els as HTMLElement[]).flatMap((el) => {
+      const { e, f } = new DOMMatrix(el.style.transform);
+      const width = Number.parseFloat(getComputedStyle(el).width);
+      const rows = [...el.querySelectorAll<HTMLElement>('.trow, .trow-spacer, .tkeys')];
+      return [e, f, width, el.offsetHeight, ...rows.map((r) => r.offsetTop)]
+        .filter((at) => at % 24 !== 0)
+        .map((at) => `${el.dataset.id}: ${at}`);
+    }),
+  );
+
+test('boxes move by whole rows, and rows brought to one height are joined by a straight line', async ({
   page,
 }) => {
-  const place = (name: string) =>
-    node(page, name).evaluate((el) => {
-      const { e, f } = new DOMMatrix((el as HTMLElement).style.transform);
-      return [e, f];
-    });
-  const middles = await page
-    .locator('.trow[data-column]')
-    .evaluateAll((els) =>
-      (els as HTMLElement[]).map((el) => (1 + el.offsetTop + el.offsetHeight / 2) % 8),
-    );
-  expect(new Set(middles)).toEqual(new Set([0]));
-  // The background has a dot on every step of it, at the corners of the boxes too.
-  const [step, ...corner] = await page.locator('.react-flow__background').evaluate((svg) => {
-    const pattern = svg.querySelector('pattern') as SVGPatternElement;
-    const dot = svg.querySelector('circle') as SVGCircleElement;
-    const shift = pattern.patternTransform.baseVal.getItem(0).matrix;
-    const view = new DOMMatrix(
-      (document.querySelector('.react-flow__viewport') as HTMLElement).style.transform,
-    );
-    const at = (a: SVGAnimatedLength) => a.baseVal.value;
-    return [
-      at(pattern.width) / view.a,
-      (at(pattern.x) + shift.e + at(dot.cx) - view.e) / view.a,
-      (at(pattern.y) + shift.f + at(dot.cy) - view.f) / view.a,
-    ];
-  });
-  expect(step).toBeCloseTo(8);
-  for (const at of corner) expect(at / 8).toBeCloseTo(Math.round(at / 8));
+  expect(await offGrid(page)).toEqual([]);
   const height = async (name: string, column: string) =>
     (await middle(node(page, name).locator(`.trow[data-column="${column}"]`)))[1];
   // Off by a pixel or two, as by hand.
@@ -1335,24 +1335,157 @@ test('boxes move on a grid, and rows brought to one height are joined by a strai
   await page.mouse.move(x, y + 2); // starts the drag
   await page.mouse.move(x, y + by + 2, { steps: 5 });
   await page.mouse.up();
-  for (const name of ['tenants', 'members', 'loans'])
-    for (const at of await place(name)) expect(Math.abs(at % 8)).toBe(0);
+  expect(await offGrid(page)).toEqual([]);
   expect(await height('members', 'tenant_id')).toBeCloseTo(await height('tenants', 'ID'), 0);
   const path = page.locator('[data-testid^="rf__edge-members"] .react-flow__edge-path').first();
   expect(await path.evaluate((el) => (el as SVGPathElement).getBBox().height)).toBeLessThan(1);
 });
 
-test('a box let go on another goes beside it, and the keys stop there', async ({ page }) => {
-  const at = (name: string) =>
-    node(page, name).evaluate((el) => {
-      const { e, f } = new DOMMatrix((el as HTMLElement).style.transform);
-      const { offsetWidth: w, offsetHeight: h } = el as HTMLElement;
-      return { x: e, y: f, w, h };
+test('a description of any length leaves the rows on the grid, and shows in full', async ({
+  page,
+}) => {
+  const said = [
+    '',
+    'One line',
+    'Long enough for a second line in a narrow box',
+    '長い説明。'.repeat(20),
+  ];
+  const tables = said.map(
+    (text, i) => `CREATE TABLE said_${i} (id INT NOT NULL, PRIMARY KEY (id)) COMMENT='${text}';`,
+  );
+  writeFileSync(file, `${read()}\n${tables.join('\n')}\n`);
+  await expect(page.locator('.react-flow__node')).toHaveCount(11);
+  expect(await offGrid(page)).toEqual([]);
+  const heads = await page.locator('[data-id^="said_"] .thead').evaluateAll((els) =>
+    (els as HTMLElement[]).map((el) => {
+      const text = el.querySelector<HTMLElement>('.thead-comment');
+      return {
+        rows: el.offsetHeight / 24,
+        lines: (text?.offsetHeight ?? 0) / 16,
+        cut: el.scrollHeight > el.offsetHeight,
+      };
+    }),
+  );
+  expect(heads.map((h) => h.lines).slice(0, 3)).toEqual([0, 1, 2]);
+  expect(heads[3]?.lines).toBeGreaterThan(3);
+  expect(heads.map((h) => h.rows).slice(0, 3)).toEqual([2, 2, 3]);
+  expect(heads.filter((h) => h.cut)).toEqual([]);
+  // The buttons of a chosen box do not widen it: the text would break elsewhere, and the rows move.
+  const width = (await boxOf(page, 'said_2')).w;
+  await node(page, 'said_2').locator('.thead-name').click();
+  await expect(node(page, 'said_2').getByRole('button', { name: 'Index' })).toBeVisible();
+  expect((await boxOf(page, 'said_2')).w).toBe(width);
+  expect(await offGrid(page)).toEqual([]);
+});
+
+test('while a box is moved, lines show where it can go and an outline where it will', async ({
+  page,
+}) => {
+  const lines = page.locator('.react-flow__background');
+  const landing = page.locator('.landing');
+  const outline = () =>
+    landing.evaluate((el) => {
+      const { offsetLeft: x, offsetTop: y, offsetWidth: w, offsetHeight: h } = el as HTMLElement;
+      return { x, y, w, h };
     });
+  await expect(page.locator('.react-flow__pane')).toBeVisible();
+  await expect(lines).toHaveCount(0);
+
+  // To a free place, and then onto another box.
+  await relaid(page);
+  const from = await boxOf(page, 'tenants');
+  const [x, y] = await middle(node(page, 'tenants').locator('.thead-name'));
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x, y + 100, { steps: 5 });
+  await expect(landing).toHaveCount(1);
+  const free = await boxOf(page, 'tenants');
+  expect(free.y).toBeGreaterThan(from.y);
+  expect(await outline()).toEqual(free);
+  // The lines run where the sides of the boxes can be.
+  const [step, ...at] = await lines.evaluate((svg) => {
+    const pattern = svg.querySelector('pattern') as SVGPatternElement;
+    const line = (svg.querySelector('path') as SVGPathElement).getBBox();
+    const shift = pattern.patternTransform.baseVal.getItem(0).matrix;
+    const view = new DOMMatrix(
+      (document.querySelector('.react-flow__viewport') as HTMLElement).style.transform,
+    );
+    const size = pattern.width.baseVal.value;
+    return [
+      size / view.a,
+      // The line down the tile is in its middle, and so is the one across.
+      (pattern.x.baseVal.value + shift.e + line.width / 2 - view.e) / view.a,
+      (pattern.y.baseVal.value + shift.f + line.height / 2 - view.f) / view.a,
+    ];
+  });
+  expect(step).toBeCloseTo(24);
+  // Half a pixel in: the border of a box is a pixel wide.
+  for (const one of at) expect((one - 0.5) / 24).toBeCloseTo(Math.round((one - 0.5) / 24));
+
+  await page.mouse.move(...(await middle(node(page, 'members').locator('.thead-name'))), {
+    steps: 5,
+  });
+  const over = await boxOf(page, 'tenants');
+  await expect.poll(outline).not.toMatchObject({ x: over.x, y: over.y });
+  const there = await outline();
+  await page.mouse.up();
+  await expect.poll(() => boxOf(page, 'tenants')).toEqual(there);
+  await expect(lines).toHaveCount(0);
+  await expect(landing).toHaveCount(0);
+  expect(await offGrid(page)).toEqual([]);
+
+  // Deleted in the file while it is moved: nothing of the move stays.
+  await page.mouse.move(...(await middle(node(page, 'member_codes').locator('.thead-name'))));
+  await page.mouse.down();
+  await page.mouse.move(x, y - 60, { steps: 5 });
+  await expect(lines).toHaveCount(1);
+  writeFileSync(file, original.replace(/CREATE TABLE `?member_codes`?[^;]*;/, ''));
+  await expect(node(page, 'member_codes')).toHaveCount(0);
+  await expect(lines).toHaveCount(0);
+  await page.mouse.up();
+});
+
+test('a layout saved in smaller steps opens on the grid, apart, and is not written', async ({
+  page,
+}) => {
+  // 8px from each other, as they could be before, and none of them on a row.
+  const places = {
+    tenants: { x: 8, y: 1000 },
+    members: { x: 8, y: 1096 },
+    member_addresses: { x: 256, y: 1016 },
+  };
+  await page.request.put('/api/layout', {
+    headers: { 'X-Dbdialog': '1' },
+    data: { tables: places },
+  });
+  const saved = readFileSync(`${file}.layout.json`, 'utf8');
+  await page.reload();
+  await expect(page.locator('.app[data-fitted="true"]')).toBeVisible();
+  await still(page);
+  expect(await offGrid(page)).toEqual([]);
+  const all = await Promise.all(Object.keys(places).map((name) => boxOf(page, name)));
+  for (const [i, a] of all.entries())
+    for (const b of all.slice(i + 1))
+      expect(
+        Math.max(b.x - a.x - a.w, a.x - b.x - b.w, b.y - a.y - a.h, a.y - b.y - b.h),
+      ).toBeGreaterThan(0);
+  expect(readFileSync(`${file}.layout.json`, 'utf8')).toBe(saved);
+
+  await node(page, 'members').locator('.thead-name').click();
+  await page.keyboard.press('Shift+ArrowDown');
+  await expect.poll(() => savedLayout().tables?.members).not.toMatchObject(places.members);
+  const { x, y } = await boxOf(page, 'members');
+  expect(savedLayout().tables?.members).toMatchObject({ x, y });
+  expect([x % 24, y % 24]).toEqual([0, 0]);
+});
+
+test('a box let go on another goes beside it, and the keys stop there', async ({ page }) => {
+  const at = (name: string) => boxOf(page, name);
   const apart = async () => {
     const [a, b] = [await at('tenants'), await at('members')];
     return Math.max(b.x - a.x - a.w, a.x - b.x - b.w, b.y - a.y - a.h, a.y - b.y - b.h);
   };
+  await relaid(page);
   const from = await at('tenants');
   const [x, y] = await middle(node(page, 'tenants').locator('.thead-name'));
   const [x2, y2] = await middle(node(page, 'members').locator('.thead-name'));
@@ -1364,8 +1497,7 @@ test('a box let go on another goes beside it, and the keys stop there', async ({
   const { w, h } = await at('tenants');
   expect([w, h]).toEqual([from.w, from.h]);
   await page.mouse.up();
-  await expect.poll(apart).toBeGreaterThanOrEqual(8);
-  expect(await apart()).toBeLessThan(16);
+  await expect.poll(apart).toBe(24);
   const { x: left, y: top } = await at('tenants');
   await expect.poll(() => savedLayout().tables?.tenants).toMatchObject({ x: left, y: top });
 
@@ -1373,7 +1505,7 @@ test('a box let go on another goes beside it, and the keys stop there', async ({
   await node(page, 'tenants').locator('.thead-name').click();
   await page.keyboard.press('Shift+ArrowDown');
   await page.keyboard.press('Shift+ArrowUp');
-  await expect.poll(async () => (await at('tenants')).y).toBe(top - 8);
+  await expect.poll(async () => (await at('tenants')).y).toBe(top - 24);
   await page.keyboard.press('Shift+ArrowDown');
   await page.keyboard.press('Shift+ArrowDown');
   await expect.poll(async () => (await at('tenants')).y).toBe(top);
@@ -1407,14 +1539,14 @@ test('a box that grows pushes the others away, but not while a column is being w
   await page.request.put('/api/layout', {
     headers: { 'X-Dbdialog': '1' },
     data: {
-      tables: { delivery_methods: { x: 680, y: 1000 }, member_addresses: { x: 680, y: 1176 } },
+      tables: { delivery_methods: { x: 672, y: 1008 }, member_addresses: { x: 672, y: 1200 } },
     },
   });
   await page.reload();
   await expect(page.locator('.app[data-fitted="true"]')).toBeVisible();
   await still(page);
   const below = await place('member_addresses');
-  expect(below).toEqual({ x: 680, y: 1176 });
+  expect(below).toEqual({ x: 672, y: 1200 });
   // Nothing moves for a column that is given up.
   await node(page, 'delivery_methods').locator('.thead-name').click();
   await node(page, 'delivery_methods').getByRole('button', { name: 'Add column' }).click();
@@ -1568,10 +1700,10 @@ test('the diagram can be worked with from the keyboard alone', async ({ page }) 
   const from = await at();
   await press('Shift+ArrowRight');
   await press('Shift+ArrowRight');
-  await expect.poll(at).toBe(from + 16);
+  await expect.poll(at).toBe(from + 48);
   await expect
     .poll(() => (savedLayout().tables?.members as { x?: number } | undefined)?.x)
-    .toBe(from + 16);
+    .toBe(from + 48);
   await press('Control+z');
   await expect.poll(at).toBe(from);
   await press('ArrowRight');
@@ -1611,7 +1743,7 @@ test('Delete and the arrows act on a line or on framed tables, and not in the vi
 
   // Nothing chosen: the sidebar goes, and the diagram is back where it was, all of it in sight.
   await page.locator('.panel-header').getByRole('button', { name: 'Close' }).click();
-  await still(page);
+  await relaid(page); // There is room below, wherever another test left the boxes.
   const frame = async (names: string[]) => {
     const all = await Promise.all(names.map((name) => node(page, name).boundingBox()));
     const edge = (f: (b: { x: number; y: number; width: number; height: number }) => number) =>
@@ -1635,7 +1767,7 @@ test('Delete and the arrows act on a line or on framed tables, and not in the vi
     );
   const from = await at();
   await press('Shift+ArrowDown');
-  await expect.poll(at).toBe(from + 8);
+  await expect.poll(at).toBe(from + 24);
   await press('Control+z');
   await expect.poll(at).toBe(from);
 

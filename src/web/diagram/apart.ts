@@ -2,7 +2,7 @@
 
 import type { Position } from '../../core/view';
 import type { Box } from './edges';
-import { GRID } from './geometry';
+import { GRID, STEP } from './geometry';
 
 /** The least space between two boxes. */
 const SPACE = GRID;
@@ -29,8 +29,8 @@ function shifts(moved: Box[], others: Box[], at: 'x' | 'y', size: 'width' | 'hei
   const all = new Set([0]);
   for (const m of moved) {
     for (const o of others) {
-      all.add(Math.floor((o[at] - SPACE - m[size] - m[at]) / GRID) * GRID);
-      all.add(Math.ceil((o[at] + o[size] + SPACE - m[at]) / GRID) * GRID);
+      all.add(Math.floor((o[at] - SPACE - m[size] - m[at]) / STEP) * STEP);
+      all.add(Math.ceil((o[at] + o[size] + SPACE - m[at]) / STEP) * STEP);
     }
   }
   return [...all].sort((a, b) => Math.abs(a) - Math.abs(b));
@@ -53,11 +53,12 @@ export function shiftToFree(moved: Box[], others: Box[]): Position {
   return best;
 }
 
-const overlap = (a: Box, b: Box) =>
-  a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+/** Whether two boxes overlap, or touch: they would look like one. */
+const meet = (a: Box, b: Box) =>
+  a.x <= b.x + b.width && b.x <= a.x + a.width && a.y <= b.y + b.height && b.y <= a.y + a.height;
 
 /**
- * Where boxes have to go so that none overlaps: right or down, whichever is
+ * Where boxes have to go so that none meets another: right or down, whichever is
  * less. The first of the list stay; the others make room for them. Boxes that
  * are only close to each other are left alone.
  */
@@ -66,9 +67,9 @@ export function makeRoom<T extends Box>(boxes: T[]): T[] {
   const moved: T[] = [];
   for (const box of boxes) {
     let b = box;
-    for (let a = settled.find((s) => overlap(s, b)); a; a = settled.find((s) => overlap(s, b))) {
-      const right = Math.ceil((a.x + a.width + SPACE - b.x) / GRID) * GRID;
-      const down = Math.ceil((a.y + a.height + SPACE - b.y) / GRID) * GRID;
+    for (let a = settled.find((s) => meet(s, b)); a; a = settled.find((s) => meet(s, b))) {
+      const right = Math.ceil((a.x + a.width + SPACE - b.x) / STEP) * STEP;
+      const down = Math.ceil((a.y + a.height + SPACE - b.y) / STEP) * STEP;
       b = right < down ? { ...b, x: b.x + right } : { ...b, y: b.y + down };
     }
     if (b !== box) moved.push(b);

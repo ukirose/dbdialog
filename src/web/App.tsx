@@ -22,8 +22,6 @@ import {
   VisuallyHidden,
 } from '@primer/react';
 import {
-  Background,
-  BackgroundVariant,
   ConnectionMode,
   type EdgeMouseHandler,
   type NodeMouseHandler,
@@ -92,14 +90,14 @@ import {
   autoLayout,
   boxBeside,
   boxRows,
-  DOT,
-  GRID,
   nodeSize,
   placeNew,
   rowCenter,
   SMALL,
-  toGrid,
+  STEP,
+  toStep,
 } from './diagram/geometry';
+import { type Landed, Landing } from './diagram/Landing';
 import { LinePreview, usePointer } from './diagram/LinePreview';
 import { Markers } from './diagram/Markers';
 import { NewTableNode, type NewTableNodeType } from './diagram/NewTableNode';
@@ -227,8 +225,7 @@ function measure(tbl: ViewTable, showComments: boolean): Measured {
   if (el && el.offsetWidth > 0) {
     const rows: Record<string, number> = {};
     for (const r of el.querySelectorAll<HTMLElement>('.trow[data-column]')) {
-      // offsetTop counts from inside the 1px border; positions count from outside it.
-      rows[r.dataset.column ?? ''] = 1 + r.offsetTop + r.offsetHeight / 2;
+      rows[r.dataset.column ?? ''] = r.offsetTop + r.offsetHeight / 2;
     }
     return { ...restingSize(el), rows };
   }
@@ -766,8 +763,8 @@ function Diagram() {
             id: x.name,
             type: 'table',
             position: {
-              x: toGrid(placed[x.name]?.x ?? 0),
-              y: toGrid(placed[x.name]?.y ?? 0),
+              x: toStep(placed[x.name]?.x ?? 0),
+              y: toStep(placed[x.name]?.y ?? 0),
             },
             data: {
               table: x,
@@ -805,7 +802,7 @@ function Diagram() {
           ...(p ?? {}),
           id: NEW_TABLE,
           type: 'newTable',
-          position: p?.position ?? { x: toGrid(newTableAt.x), y: toGrid(newTableAt.y) },
+          position: p?.position ?? { x: toStep(newTableAt.x), y: toStep(newTableAt.y) },
           data: { lang },
           selected: false,
         } as NewTableNodeType);
@@ -871,8 +868,8 @@ function Diagram() {
         prev.map((n) => ({
           ...n,
           position: {
-            x: toGrid(auto[n.id]?.x ?? n.position.x),
-            y: toGrid(auto[n.id]?.y ?? n.position.y),
+            x: toStep(auto[n.id]?.x ?? n.position.x),
+            y: toStep(auto[n.id]?.y ?? n.position.y),
           },
         })),
       );
@@ -1372,8 +1369,15 @@ function Diagram() {
     setNodes((prev) => prev.map((n) => ({ ...n, selected: names.has(n.id) })));
   };
   const dragged = useRef<Places>({});
+  /** While boxes are moved: where they go if they are let go now. */
+  const [landing, setLanding] = useState<Landed[] | null>(null);
+  // React Flow does not say that a move is over when the box is deleted in the file meanwhile.
+  useEffect(() => {
+    setLanding((was) => (was?.every((b) => tables.some((x) => x.name === b.name)) ? was : null));
+  }, [tables]);
   const onDragStart = (moving: AnyNode[]) => {
     dragged.current = placesOf(moving.filter((n) => n.type === 'table').map((n) => n.id));
+    setLanding(landingOf(moving));
   };
   /** Every box on the page, as it is when not selected. */
   const restingBoxes = () => {
@@ -1442,19 +1446,25 @@ function Diagram() {
     return were;
   };
 
-  /** Boxes let go on others go to the nearest free place. */
+  const isElsewhere = ({ id, position }: AnyNode) => {
+    const from = dragged.current[id];
+    return from !== undefined && (from.x !== position.x || from.y !== position.y);
+  };
+  /** Boxes let go on others go to the nearest free place; those not moved yet stay. */
+  const landingOf = (moving: AnyNode[]): Landed[] => {
+    const at = new Map(moving.map((n) => [n.id, n.position]));
+    const [now, others] = parted([...at.keys()]);
+    const boxes = now.map((b) => ({ ...b, ...at.get(b.name) }));
+    const by = moving.some(isElsewhere) ? shiftToFree(boxes, others) : { x: 0, y: 0 };
+    return boxes.map((b) => ({ ...b, x: b.x + by.x, y: b.y + by.y }));
+  };
   const onDragStop = (moved: AnyNode[]) => {
+    setLanding(null);
     const places = dragged.current;
-    const moving = moved.filter((n) => {
-      const from = places[n.id];
-      return from && (from.x !== n.position.x || from.y !== n.position.y);
-    });
+    const moving = moved.filter(isElsewhere);
     if (moving.length === 0) return;
+    const to = Object.fromEntries(landingOf(moving).map(({ name, x, y }) => [name, { x, y }]));
     const were = keepAside(moving.map((n) => n.id));
-    const by = shiftToFree(...parted(moving.map((n) => n.id)));
-    const to = Object.fromEntries(
-      moving.map((n) => [n.id, { x: n.position.x + by.x, y: n.position.y + by.y }]),
-    );
     setNodes((prev) => prev.map((n) => ({ ...n, position: to[n.id] ?? n.position })));
     saveLayout(to);
     // Back where they were: nothing to undo.
@@ -1467,9 +1477,9 @@ function Diagram() {
   const nudged = useRef({ names: '', at: 0, save: 0 });
   /** Moves boxes by steps of the grid. Steps close together are taken back at once. */
   const nudge = (names: string[], dx: number, dy: number) => {
-    const move = (p: Position) => ({ x: p.x + dx * GRID, y: p.y + dy * GRID });
+    const move = (p: Position) => ({ x: p.x + dx * STEP, y: p.y + dy * STEP });
     const [now, others] = parted(names);
-    if (runsInto(now, { x: dx * GRID, y: dy * GRID }, others)) return;
+    if (runsInto(now, { x: dx * STEP, y: dy * STEP }, others)) return;
     const from = placesOf(names);
     const were = keepAside(names);
     const last = nudged.current;
@@ -1700,7 +1710,7 @@ function Diagram() {
 
   /** An empty place of the diagram, and up to two tables that are near it. */
   const placeAt = (clientX: number, clientY: number) => {
-    const { x, y } = flow.screenToFlowPosition({ x: clientX, y: clientY });
+    const { x, y } = flow.screenToFlowPosition({ x: clientX, y: clientY }, { snapToGrid: false });
     const away = (b: Box) =>
       Math.hypot(Math.max(b.x - x, 0, x - b.x - b.width), Math.max(b.y - y, 0, y - b.y - b.height));
     const near = Object.entries(boxes)
@@ -1967,8 +1977,10 @@ function Diagram() {
                 });
               }}
               onNodeDragStart={(_e, _n, moving) => onDragStart(moving)}
+              onNodeDrag={(_e, _n, moving) => setLanding(landingOf(moving))}
               onNodeDragStop={(_e, _n, moved) => onDragStop(moved)}
               onSelectionDragStart={(_e, moving) => onDragStart(moving)}
+              onSelectionDrag={(_e, moving) => setLanding(landingOf(moving))}
               onSelectionDragStop={(_e, moved) => onDragStop(moved)}
               onNodeMouseEnter={(_e, n) =>
                 n.type === 'table' && !commenting && setHover({ kind: 'table', name: n.id })
@@ -1991,18 +2003,13 @@ function Diagram() {
               panOnScrollSpeed={1}
               snapToGrid
               selectionMode={SelectionMode.Partial}
-              snapGrid={[GRID, GRID]}
+              snapGrid={[STEP, STEP]}
               deleteKeyCode={null}
               ariaLabelConfig={ariaLabels}
               minZoom={0.1}
               maxZoom={2}
             >
-              <Background
-                variant={BackgroundVariant.Dots}
-                gap={GRID}
-                offset={GRID / 2 + DOT / 2}
-                size={DOT}
-              />
+              {landing && <Landing boxes={landing} />}
               <OverviewMap />
               {linking && !linking.clicked && (
                 <LinePreview

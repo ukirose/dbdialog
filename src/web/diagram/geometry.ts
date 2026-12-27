@@ -5,19 +5,19 @@
 import dagre from '@dagrejs/dagre';
 import type { Position, ViewColumn, ViewKey, ViewTable } from '../../core/view';
 
-export const HEADER_H = 35;
-export const COMMENT_H = 16;
 export const ROW_H = 24;
+/** The name of a table and one line of description, or room for it. */
+const HEADER_H = 2 * ROW_H;
 /**
- * Boxes and lines move in steps of this. Every row's middle is a multiple of it
- * below the top of its box (48, or 64 with one line of description, then every
- * 24; see .thead and .trow), so any two rows can be brought to one height.
+ * Boxes move by whole rows, and everything in them is as high as whole rows
+ * (.thead, .trow, .tkey), so any two rows can be brought to one height.
  */
-export const GRID = 8;
+export const STEP = ROW_H;
+export const toStep = (n: number) => Math.round(n / STEP) * STEP;
+export const upToStep = (n: number) => Math.ceil(n / STEP) * STEP;
+/** Lines keep to a grid twice as fine: they end at the middle of a row. */
+export const GRID = STEP / 2;
 export const toGrid = (n: number) => Math.round(n / GRID) * GRID;
-/** The size of a dot of the background. There is one on every step of the grid. */
-export const DOT = 1;
-const KEY_H = 23;
 /** Smaller than this, the rows of a box cannot be read: it shows only its name. */
 export const SMALL = 0.5;
 
@@ -109,7 +109,7 @@ export function rowCenter(t: ViewTable, column: string): number {
   );
   // With no primary key, the "No primary key" row comes first.
   const above = key.length === 0 ? 1 : 0;
-  return 1 + HEADER_H + (t.comment ? COMMENT_H : 0) + (i + above) * ROW_H + ROW_H / 2;
+  return HEADER_H + (i + above) * ROW_H + ROW_H / 2;
 }
 
 /** Rough box size; good enough for placement (the real size is measured by the browser). */
@@ -136,21 +136,18 @@ export function nodeSize(t: ViewTable, showComments: boolean): { width: number; 
   }
   const keys = listedKeys(t);
   const keysWidth = Math.max(0, ...keys.map((k) => width(k.columns.join(', ')) * 6.6 + 80));
-  const w = Math.min(
-    Math.max(name + marks + comment + type + nul + 32, width(t.name) * 7.5 + 70, keysWidth, 180),
-    900,
+  const w = upToStep(
+    Math.min(
+      Math.max(name + marks + comment + type + nul + 32, width(t.name) * 7.5 + 70, keysWidth, 180),
+      900,
+    ),
   );
   const commentLines = t.comment ? Math.ceil((width(t.comment) * 6) / (w - 24)) : 0;
-  const noKey = boxRows(t).key.length === 0 ? 1 : 0;
-  return {
-    width: w,
-    height:
-      2 +
-      HEADER_H +
-      commentLines * COMMENT_H +
-      (t.columns.length + noKey) * ROW_H +
-      (keys.length ? 10 + keys.length * KEY_H : 0),
-  };
+  const head = Math.max(HEADER_H, upToStep(28 + commentLines * 16));
+  // A part with no column takes a row too: "No primary key", or the gap under the key.
+  const { key, rest } = boxRows(t);
+  const rows = (key.length || 1) + (rest.length || 1) + keys.length;
+  return { width: w, height: head + rows * ROW_H };
 }
 
 /** Lays out every table: referenced tables to the left, the tables that point at them to the right. */

@@ -114,7 +114,7 @@ export function LinePreview(props: {
       }
       // The end of a drag that moved the view is no choice. (`detail` is 0 for a key.)
       const far = pressed ? Math.hypot(e.clientX - pressed.x, e.clientY - pressed.y) : 0;
-      if (e.detail === 0 || far < GRID) {
+      if (e.detail === 0 || far < 8) {
         dropSecondClick();
         latest.current.onEnd(end(el), e.altKey);
       }
@@ -200,10 +200,10 @@ function isAbove({ fk }: NewReference, at: Point, el: Element | null): boolean {
 }
 
 /** How far a line goes out of a box before it turns: clear of the sign at its end. */
-const OUT = 3 * GRID;
+const OUT = 2 * GRID;
 
 /**
- * The line to the pointer, on the dots; or to the row under it, from side to
+ * The line to the pointer, on the grid; or to the row under it, from side to
  * side as finished lines run (`buildEdges`). `place`: from the page to the diagram.
  */
 function pathTo(

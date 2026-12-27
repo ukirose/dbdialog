@@ -5,7 +5,7 @@ import { about, fkThing, type Pin } from '../comments/spots';
 import { t } from '../i18n';
 import { fkColor, fkKey } from './colors';
 import { routeKey } from './elkLayout';
-import { rowCenter, toGrid } from './geometry';
+import { GRID, rowCenter, toGrid } from './geometry';
 import { markerId } from './Markers';
 import { labelPoint, routedPath, squarePath, visiblePoint } from './pathMid';
 import { textWidth } from './TableNode';
@@ -67,11 +67,15 @@ export interface Emphasis {
   flow: Set<string> | null;
 }
 
-/** Whether a box is where it was when a route was computed; boxes are shown on the grid. */
+/**
+ * Whether a box is where it was when a route was computed. A box saved between
+ * two steps, by a version that had smaller ones, shows beside that place, and
+ * larger: the route could run behind it.
+ */
 const stayed = (box: Box | undefined, at: [number, number]) =>
-  box !== undefined && toGrid(at[0]) === box.x && toGrid(at[1]) === box.y;
+  box !== undefined && at[0] === box.x && at[1] === box.y;
 
-const LANE_GAP = 8;
+const LANE_GAP = GRID;
 /** A dashed line: 5 drawn, 4 not. */
 export const DASHED = '5 4';
 /** How far a column's loop to itself reaches out of its box (its curve's control points). */
@@ -172,7 +176,7 @@ export function buildEdges(
               shift: 0,
               outset: 24,
               active,
-              route: route?.points.map(([x, y]) => [toGrid(x), toGrid(y)]) ?? null,
+              route: route?.points ?? null,
               selfPair: self && col === refCol,
               labeled: false,
               pin: null,
@@ -206,7 +210,7 @@ export function buildEdges(
     const down = g.reduce((s, l) => s + (l.toY - l.fromY), 0) >= 0 ? 1 : -1;
     g.forEach((l, i) => {
       l.edge.data.shift = ((g.length - 1) / 2 - i) * LANE_GAP * l.dx * down;
-      l.edge.data.outset = 24 + i * 10;
+      l.edge.data.outset = 24 + i * LANE_GAP;
     });
   }
   // A column's small loop to itself sits right beside its row; the other loops

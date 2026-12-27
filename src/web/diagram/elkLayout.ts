@@ -8,7 +8,7 @@
 import type { ElkExtendedEdge, ElkNode, ElkPort } from 'elkjs/lib/elk-api';
 import type { LayoutRoute, Position, ViewTable } from '../../core/view';
 import { fkKey } from './colors';
-import { toGrid } from './geometry';
+import { toGrid, toStep } from './geometry';
 
 /** A box as the browser drew it: its size and the center of each row, from its top. */
 export interface Measured {
@@ -70,10 +70,11 @@ const OPTIONS: Record<string, string> = {
   'elk.layered.mergeEdges': 'false',
   'elk.spacing.nodeNode': '48',
   'elk.layered.spacing.nodeNodeBetweenLayers': '96',
-  'elk.spacing.edgeNode': '16',
-  'elk.layered.spacing.edgeNodeBetweenLayers': '16',
-  'elk.spacing.edgeEdge': '8',
-  'elk.layered.spacing.edgeEdgeBetweenLayers': '8',
+  'elk.spacing.edgeNode': '24',
+  'elk.layered.spacing.edgeNodeBetweenLayers': '24',
+  // Two rows: a line level with a box moves with it, by up to one row, when the box goes to the grid.
+  'elk.spacing.edgeEdge': '24',
+  'elk.layered.spacing.edgeEdgeBetweenLayers': '12',
   'elk.spacing.componentComponent': '72',
   'elk.padding': '[top=24,left=24,bottom=24,right=24]',
 };
@@ -159,9 +160,14 @@ export async function elkLayout(
   const graph = await new ELK().layout({ id: 'root', layoutOptions: OPTIONS, children, edges });
 
   const positions: Record<string, Position> = {};
-  for (const c of graph.children ?? []) {
-    const name = tableOf.get(c.id);
-    if (name) positions[name] = { x: toGrid(c.x ?? 0), y: toGrid(c.y ?? 0) };
+  /** How far each box went to be on the grid. */
+  const shifts: Record<string, Position> = {};
+  for (const { id, x = 0, y = 0 } of graph.children ?? []) {
+    const name = tableOf.get(id);
+    if (!name) continue;
+    const at = { x: toStep(x), y: toStep(y) };
+    positions[name] = at;
+    shifts[name] = { x: at.x - x, y: at.y - y };
   }
   const routes: Record<string, LayoutRoute> = {};
   for (const e of graph.edges ?? []) {
@@ -170,14 +176,14 @@ export async function elkLayout(
     const child = pair && positions[pair.child];
     const parent = pair && positions[pair.parent];
     if (!pair || !s || !child || !parent) continue;
-    // The ends are on the sides of the boxes, whose widths are not on the grid.
-    const points = [s.startPoint, ...(s.bendPoints ?? []), s.endPoint].map(
-      (q, i, all) =>
-        [i === 0 || i === all.length - 1 ? Math.round(q.x) : toGrid(q.x), toGrid(q.y)] as [
-          number,
-          number,
-        ],
-    );
+    // An end goes along with its box, and so does what runs level with it.
+    const { startPoint: from, endPoint: to } = s;
+    const [first, last] = pair.closes ? [pair.child, pair.parent] : [pair.parent, pair.child];
+    const points = [from, ...(s.bendPoints ?? []), to].map((q): [number, number] => {
+      const x = q === from ? shifts[first]?.x : q === to ? shifts[last]?.x : 0;
+      const y = q.y === from.y ? shifts[first]?.y : q.y === to.y ? shifts[last]?.y : 0;
+      return [toGrid(q.x + (x ?? 0)), toGrid(q.y + (y ?? 0))];
+    });
     // Drawn from the child to the parent, like every foreign key line.
     if (!pair.closes) points.reverse();
     routes[pair.key] = {

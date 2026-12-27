@@ -9,6 +9,9 @@ import { fixture } from './helpers';
 
 const view = (name: string) => toView(parseSchema(fixture(name)), name, 1).tables;
 
+/** A straight part of a line. */
+type Part = readonly [[number, number], [number, number]];
+
 // What the browser would measure, estimated (the tests have no page).
 const estimate = (t: ViewTable) => ({
   ...nodeSize(t, true),
@@ -68,6 +71,35 @@ describe('the automatic layout (ELK)', () => {
             expect(crosses, `${key} runs behind ${b.name}`).toBe(false);
           }
         });
+      }
+    },
+  );
+
+  it.each(['library.sql', 'marketplace.sql'])(
+    'draws no line on another one, unless they end at the same row (%s)',
+    async (name) => {
+      const { routes } = await elkLayout(view(name), estimate);
+      const lines = Object.entries(routes).map(([key, r]) => ({
+        key,
+        ends: [r.points[0], r.points.at(-1)].map(String),
+        parts: r.points.slice(1).map((q, k) => [r.points[k] as [number, number], q] as const),
+      }));
+      /** How long two parts of lines lie on each other; `at`: the axis across them. */
+      const shared = (a: Part, b: Part, at: 0 | 1) => {
+        const along = at === 0 ? 1 : 0;
+        const level = new Set([a[0][at], a[1][at], b[0][at], b[1][at]]).size === 1;
+        const from = Math.max(...[a, b].map(([p, q]) => Math.min(p[along], q[along])));
+        const to = Math.min(...[a, b].map(([p, q]) => Math.max(p[along], q[along])));
+        return level ? to - from : 0;
+      };
+      for (const [i, a] of lines.entries()) {
+        for (const b of lines.slice(i + 1)) {
+          if (a.ends.some((end) => b.ends.includes(end))) continue;
+          const over = a.parts.some((p) =>
+            b.parts.some((q) => shared(p, q, 0) > 0 || shared(p, q, 1) > 0),
+          );
+          expect(over, `${a.key} lies on ${b.key}`).toBe(false);
+        }
       }
     },
   );
