@@ -266,6 +266,22 @@ describe('a schema file that is not UTF-8', () => {
     expect(file.state()).toMatchObject({ notUtf8: 4 });
   });
 
+  it('may be UTF-16 without a BOM, whose bytes are valid UTF-8 too', async () => {
+    const utf16 = Buffer.from('CREATE TABLE orders (id INT);\n', 'utf16le');
+    save(utf16);
+    expect(file.state()).toMatchObject({ notUtf8: 1 });
+    const add = { op: 'table.add', name: 'x', columns: [{ name: 'id', type: 'INT' }] };
+    expect((await post('/api/ops', { ops: [add] })).status).toBe(422);
+    expect(readFileSync(path)).toEqual(utf16);
+  });
+
+  it('still tells a table renamed in the file, when its names can be read', () => {
+    save(shiftJis);
+    file.saveLayout({ orders: { x: 24, y: 48 } });
+    save(Buffer.from(sql('\x92\x8d\x95\xb6', 'sales'), 'latin1'));
+    expect(file.state().layout.tables).toEqual({ sales: { x: 24, y: 48 } });
+  });
+
   it('takes no suggestion, new or waiting, until it is UTF-8 again', async () => {
     const made = await post('/api/threads', { ops: [addComment] });
     const id = made.body.threads[0]?.id;

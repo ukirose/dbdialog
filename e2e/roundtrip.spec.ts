@@ -1,4 +1,4 @@
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import {
   copyFileSync,
   existsSync,
@@ -168,6 +168,44 @@ test('a late answer to an edit does not hide what the file got meanwhile', async
   const bar = page.getByRole('toolbar', { name: 'View' });
   await expect(bar.getByRole('button', { name: 'Undo' })).toBeEnabled();
   await expect(node(page, 'extra')).toBeVisible();
+});
+
+test('an edit shows after a restart of the server, before the page is connected again', async ({
+  page,
+}) => {
+  const dir = mkdtempSync(join(tmpdir(), 'dbdialog-restart-'));
+  const schema = join(dir, 'schema.sql');
+  writeFileSync(schema, 'CREATE TABLE a (id INT);\n');
+  const url = 'http://127.0.0.1:4398';
+  const start = async () => {
+    const server = spawn(process.execPath, ['dist/cli.mjs', schema, '--port', '4398'], {
+      env: { ...process.env, DBDIALOG_HOME: dir },
+    });
+    await expect(async () => {
+      expect((await page.request.get(`${url}/api/state`)).ok()).toBe(true);
+    }).toPass();
+    return server;
+  };
+  const type = async (text: string) => {
+    await rowOf(page, 'a', 'id').locator('.cell-type').dblclick();
+    await page.locator('.cell-input').fill(text);
+    await page.keyboard.press('Enter');
+    await expect(rowOf(page, 'a', 'id').locator('.cell-type')).toHaveText(text);
+  };
+  let server = await start();
+  try {
+    await page.goto(url);
+    await expect(page.locator('.app[data-fitted="true"]')).toBeVisible();
+    await type('BIGINT');
+    await type('SMALLINT');
+    await page.route('**/api/events', (route) => route.abort());
+    server.kill();
+    await expect(page.getByText('Disconnected')).toBeVisible();
+    server = await start(); // It counts the versions of the file from the start again.
+    await type('TINYINT');
+  } finally {
+    server.kill();
+  }
 });
 
 test('a file that is not UTF-8 shows, and keeps its bytes until it is saved as UTF-8', async ({

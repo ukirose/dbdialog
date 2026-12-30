@@ -621,6 +621,12 @@ describe('deleting a definition keeps the comments about the others', () => {
       '(\n  b INT\n    /*!80023 INVISIBLE */, -- about b\n  id INT\n);\n',
       '(\n  id INT\n);\n',
     ],
+    [
+      'the one behind a versioned comment, with commas in front',
+      'b',
+      '(\n  a INT\n  /*!80023 INVISIBLE */\n  -- about b\n  , b INT\n  , id INT\n);\n',
+      '(\n  a INT\n  /*!80023 INVISIBLE */\n  , id INT\n);\n',
+    ],
   ])('%s', (_what, column, before, after) => {
     expect(applyOp(`CREATE TABLE t ${before}`, { op: 'column.delete', table: 't', column })).toBe(
       `CREATE TABLE t ${after}`,
