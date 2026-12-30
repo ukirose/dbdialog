@@ -1,6 +1,6 @@
 // Talking to the dbdialog server: one SSE stream for the state, POST for edits.
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import type { Op } from '../core/ops';
 import type { ThreadSpot } from '../core/threads';
 import type { ApiError, LayoutRoute, Notation, ServerState } from '../core/view';
@@ -25,7 +25,12 @@ export function useServerState(): {
     es.onerror = () => setConnection('closed');
     return () => es.close();
   }, []);
-  return { state, connection, setState };
+  // An answer can come after the stream has told of a later change of the file: that one stays.
+  const answered = useCallback(
+    (s: ServerState) => setState((now) => (now && s.schema.version < now.schema.version ? now : s)),
+    [],
+  );
+  return { state, connection, setState: answered };
 }
 
 export type OpResult = { ok: true; state: ServerState } | { ok: false; error: ApiError };
