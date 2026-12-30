@@ -307,13 +307,14 @@ class Ctx {
     const isBreak = (x: Token) => x.kind === 'ws' && x.text.includes('\n');
 
     // Where its line starts and ends; null where a neighbor, "(" or ")" is on that line.
-    const above = lex(src, prev?.span.end ?? t.open + 1, start).findLast(isBreak);
+    const ahead = lex(src, prev?.span.end ?? t.open + 1, start);
+    const above = ahead.findLast(isBreak);
     const line = above ? lineStart(src, above.end) : null;
     const behind = lex(src, def.span.end, next?.span.start ?? t.close);
-    // MySQL runs a versioned comment: /*!80023 INVISIBLE */ is a part of the column.
-    const end =
-      behind.findLast((x) => x.kind === 'exec_comment' && x.start < (after ?? t.close))?.end ??
-      def.span.end;
+    // MySQL runs a versioned comment: /*!80023 INVISIBLE */ is a part of the column before it.
+    const partEnd = (toks: Token[], comma: number) =>
+      toks.findLast((x) => x.kind === 'exec_comment' && x.start < comma)?.end;
+    const end = partEnd(behind, after ?? t.close) ?? def.span.end;
     const below = behind.find((x) => isBreak(x) && x.start >= end);
     const eol = below ? lineEnd(src, below.start) : null;
     // "a INT, b INT, -- both": what stands behind the last of them is about both.
@@ -322,7 +323,9 @@ class Ctx {
     const commaBehind = after !== undefined && eol !== null && after < eol;
     // Some files write the commas in front: "  , b INT".
     const inFront = before !== undefined && line !== null && before >= line && !commaBehind;
-    const floor = inFront ? (prev as CreateDefinition).span.end : (before ?? t.open) + 1;
+    const floor = inFront
+      ? (partEnd(ahead, before) ?? (prev as CreateDefinition).span.end)
+      : (before ?? t.open) + 1;
     const top = line === null ? start : attachedCommentStart(src, line, floor);
 
     if (line !== null && eol !== null && onlySpaces(src, line, inFront ? before : start)) {

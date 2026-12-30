@@ -1,6 +1,6 @@
 // Talking to the dbdialog server: one SSE stream for the state, POST for edits.
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Op } from '../core/ops';
 import type { ThreadSpot } from '../core/threads';
 import type { ApiError, LayoutRoute, Notation, ServerState } from '../core/view';
@@ -15,19 +15,28 @@ export function useServerState(): {
 } {
   const [state, setState] = useState<ServerState | null>(null);
   const [connection, setConnection] = useState<Connection>('connecting');
+  const streaming = useRef(false);
   useEffect(() => {
     const es = new EventSource('/api/events');
     es.addEventListener('state', (e) => {
+      streaming.current = true;
       setState(JSON.parse((e as MessageEvent<string>).data) as ServerState);
       setConnection('open');
     });
     es.onopen = () => setConnection('open');
-    es.onerror = () => setConnection('closed');
+    es.onerror = () => {
+      streaming.current = false;
+      setConnection('closed');
+    };
     return () => es.close();
   }, []);
   // An answer can come after the stream has told of a later change of the file: that one stays.
+  // Without the stream the server may be a new one, which counts the versions from the start.
   const answered = useCallback(
-    (s: ServerState) => setState((now) => (now && s.schema.version < now.schema.version ? now : s)),
+    (s: ServerState) =>
+      setState((now) =>
+        now && streaming.current && s.schema.version < now.schema.version ? now : s,
+      ),
     [],
   );
   return { state, connection, setState: answered };

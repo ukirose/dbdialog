@@ -305,13 +305,13 @@ export class SchemaFile {
     this.schema = parseSchema(text);
     this.view = toView(this.schema, this.displayName, this.version);
     const after = this.view.tables.map((t) => t.name);
-    // A name that cannot be read is no new name.
-    if (notUtf8 !== null) return;
     // A table renamed in the file (by an agent or an editor) keeps its box position and comments.
     const gone = before.filter((n) => !after.includes(n));
     const added = after.filter((n) => !before.includes(n));
     const [table, to] = [gone[0], added[0]];
-    if (gone.length === 1 && added.length === 1 && table && to) {
+    // A name that cannot be read is no new name.
+    const readable = ![table, to].some((n) => n?.includes('\ufffd'));
+    if (gone.length === 1 && added.length === 1 && table && to && readable) {
       this.layout.rename(table, to);
       this.threads.follow([{ op: 'table.rename', table, to }]);
     }
