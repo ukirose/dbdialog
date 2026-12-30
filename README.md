@@ -250,10 +250,10 @@ curl -X POST http://127.0.0.1:4321/api/ops -H 'Content-Type: application/json' -
 
 - Only `CREATE TABLE` is drawn. `ALTER TABLE` and `CREATE INDEX` are kept in the file and listed in the overview, not drawn.
 - One schema file per server.
-- `schema.sql` must be UTF-8. For other encodings, such as Shift_JIS or UTF-16, DBdialog shows the diagram but leaves every byte of the file unchanged. Saving edits could destroy characters. A banner explains why editing is disabled and gives the number of the first line with invalid UTF-8. Save the file as UTF-8 to edit it without restarting DBdialog. `dbdialog lint`, `dbdialog mermaid`, and `dbdialog snapshot` reject files that aren't UTF-8.
+- If `schema.sql` isn't UTF-8, DBdialog preserves every byte to prevent character loss. The diagram shows what DBdialog can read. With Shift_JIS, unreadable characters appear garbled. With UTF-16, no tables appear. A banner explains why editing is disabled and gives the number of the first line with invalid UTF-8. Save as UTF-8 to edit without restarting. `dbdialog lint`, `dbdialog mermaid`, and `dbdialog snapshot` require UTF-8.
 - Renaming a column updates its uses in keys, foreign keys (in every table) and in `CHECK`, generated and `DEFAULT` expressions and the `PARTITION BY` clause of its table. It does not look into triggers or views.
-- In the column definition list, DBdialog ignores the contents of versioned comments except for `PARTITION BY`. For example, renaming `a` leaves `/*!80016 CONSTRAINT z CHECK (a > 0), */` unchanged. DBdialog also lets you drop `a` despite the reference.
-- With no columns listed in `PARTITION BY KEY ()`, MySQL partitions rows by the `PRIMARY KEY` or, if none exists, by a `UNIQUE KEY`. DBdialog prevents you from dropping a column in the `PRIMARY KEY` but lets you drop either key. MySQL rejects the resulting `schema.sql`.
+- DBdialog ignores the contents of versioned comments among column definitions. It does read `PARTITION BY` in versioned comments. Renaming `a` leaves `/*!80016 CONSTRAINT z CHECK (a > 0), */` unchanged. You can delete `a` even though the comment refers to it. DBdialog keeps the comment when you delete an adjacent definition. If it can't keep the comment, it blocks the deletion.
+- With `PARTITION BY KEY ()`, you specify no columns. MySQL partitions the table by the primary key. If there's no primary key, it uses a `UNIQUE` key. DBdialog prevents you from dropping a column in the primary key. You can still drop either key or a column in a `UNIQUE` key. If no usable key remains, MySQL rejects the resulting `schema.sql`.
 - Double quotes are read as strings (MySQL's default `sql_mode`; `ANSI_QUOTES` is not supported).
 
 ## Development

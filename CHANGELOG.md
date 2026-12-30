@@ -10,7 +10,7 @@
 
 ### Fixed
 
-- Editing a file that wasn't UTF-8 permanently replaced every unreadable character with `U+FFFD` on save. You can still view the diagram, but you can't edit the file, undo changes, or create or apply suggested edits. `dbdialog lint`, `dbdialog mermaid`, and `dbdialog snapshot` now reject these files and exit with code `1`.
+- Editing a file that wasn't UTF-8 permanently replaced every unreadable character with `U+FFFD` on save. The diagram shows what DBdialog can read. It shows tables for Shift_JIS files but none for UTF-16 files. You can't edit the file, undo changes, or create or apply suggested edits. `dbdialog lint`, `dbdialog mermaid`, and `dbdialog snapshot` now reject files that aren't UTF-8 and exit with code `1`.
 - Renaming `date` to `held_on` could change `CAST(c AS DATE)` to `CAST(c AS held_on)`. DBdialog now updates only column references, including references it used to miss, such as `t.day`. The same rule prevents false errors in `dbdialog lint` and misplaced `CHECK` markers in the diagram.
 - Renaming a column left its old name in `PARTITION BY`. DBdialog now updates column references in `PARTITION BY` and `SUBPARTITION BY`, including those in `mysqldump` comments such as `/*!50100 PARTITION BY … */`. Partition names stay unchanged.
 - DBdialog now blocks deletions that used to leave invalid references in another column's `DEFAULT` expression or in `PARTITION BY` and tells you what uses the column. For generated columns, DBdialog already blocked deletion even if you answered yes to "Delete the constraints that use it as well?" DBdialog now asks only when deleting the constraints would let you delete the column.

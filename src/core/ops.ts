@@ -305,6 +305,8 @@ class Ctx {
     const comma = (at: number): Span => ({ start: at, end: at + 1 });
     const isComment = (x: Token) => isTrivia(x) && x.kind !== 'ws';
     const isBreak = (x: Token) => x.kind === 'ws' && x.text.includes('\n');
+    // A versioned comment that brings its own comma: /*!80016 , CONSTRAINT z CHECK (a > 0) */
+    const holds = (x: Token) => x.kind === 'exec_comment' && /^\/\*!\d*\s*,|,\s*\*\/$/.test(x.text);
 
     // Where its line starts and ends; null where a neighbor, "(" or ")" is on that line.
     const ahead = lex(src, prev?.span.end ?? t.open + 1, start);
@@ -314,7 +316,35 @@ class Ctx {
     // MySQL runs a versioned comment: /*!80023 INVISIBLE */ is a part of the column before it.
     const partEnd = (toks: Token[], comma: number) =>
       toks.findLast((x) => x.kind === 'exec_comment' && x.start < comma)?.end;
-    const end = partEnd(behind, after ?? t.close) ?? def.span.end;
+    const end =
+      partEnd(
+        behind.filter((x) => !holds(x)),
+        after ?? t.close,
+      ) ?? def.span.end;
+
+    const heldBehind = behind.some((x) => holds(x) && x.start < (after ?? t.close));
+    const heldAhead =
+      ahead.some((x) => holds(x) && x.start > (before ?? t.open)) ||
+      behind.some((x) => holds(x) && x.start > (after ?? t.close));
+    if (heldBehind || heldAhead) {
+      // The definition in the comment stays, with the comma on the other side.
+      if (before !== undefined && !heldAhead) {
+        const between = src.slice(before + 1, start);
+        if (between.trim() === '') e.remove({ start: before, end });
+        else {
+          e.remove(comma(before));
+          e.remove({ start, end });
+        }
+      } else if (after !== undefined && !heldBehind) {
+        e.remove({ start, end: after + 1 });
+      } else {
+        throw new OpError(
+          'invalid',
+          'deleting this definition could remove another definition in the adjacent versioned comment or make the SQL invalid',
+        );
+      }
+      return;
+    }
     const below = behind.find((x) => isBreak(x) && x.start >= end);
     const eol = below ? lineEnd(src, below.start) : null;
     // "a INT, b INT, -- both": what stands behind the last of them is about both.

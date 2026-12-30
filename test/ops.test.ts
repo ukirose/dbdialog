@@ -647,7 +647,10 @@ describe('a versioned comment that holds a definition of its own', () => {
       `(\n  a INT, -- about a\n  b INT ${FRONT},\n  c INT\n);`,
       `(\n  a INT -- about a\n   ${FRONT},\n  c INT\n);`,
     ],
-    [`(\n  a INT\n  , b INT\n  ${FRONT}\n  , c INT\n);`, `(\n  a INT\n  ${FRONT}\n  , c INT\n);`],
+    [
+      `(\n  a INT\n  , b INT\n  ${FRONT}\n  , c INT\n);`,
+      `(\n  a INT\n  \n  ${FRONT}\n  , c INT\n);`,
+    ],
     [`(\n  a INT,\n  ${BACK}\n  b INT,\n  c INT\n);`, `(\n  a INT,\n  ${BACK}\n  \n  c INT\n);`],
     [`(b INT, ${BACK} a INT);`, `( ${BACK} a INT);`],
   ])('stays when the column beside it goes: %s', (before, after) => {
