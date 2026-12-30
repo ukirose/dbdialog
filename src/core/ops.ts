@@ -755,20 +755,29 @@ class Ctx {
           (p.column && sameName(p.column, c.name)) ||
           (p.expr !== null && this.mentions(p.span, c.name)),
       );
-    const generatedUsers = t.columns.filter(
-      (o) => o !== c && o.generated && this.mentions(o.generated.exprSpan, c.name),
-    );
-    if (generatedUsers.length > 0) {
-      throw new OpError(
-        'referenced',
-        `generated column ${generatedUsers[0]?.name} uses ${c.name}`,
-        {
-          table: t.name,
-          column: c.name,
-          by: generatedUsers.map((g) => g.name).join(', '),
-        },
-      );
-    }
+    const uses = (s: Span | undefined) => s !== undefined && this.mentions(s, c.name);
+    const others = (test: (o: ColumnDef) => boolean) =>
+      t.columns
+        .filter((o) => o !== c && test(o))
+        .map((o) => o.name)
+        .join(', ');
+    // What cannot go with the column: the refusal has no `count`, which offers to cascade.
+    const user = [
+      {
+        use: 'generated',
+        what: 'generated column',
+        by: others((o) => uses(o.generated?.exprSpan)),
+      },
+      { use: 'default', what: 'the DEFAULT of', by: others((o) => uses(o.default?.valueSpan)) },
+      { use: 'partition', what: 'PARTITION BY of', by: t.partitionBy.some(uses) ? t.name : '' },
+    ].find((u) => u.by);
+    if (user)
+      throw new OpError('referenced', `${user.what} ${user.by} uses ${c.name}`, {
+        table: t.name,
+        column: c.name,
+        use: user.use,
+        by: user.by,
+      });
     const ops: Op[] = [];
     for (const k of [...(t.primaryKey ? [t.primaryKey] : []), ...t.keys]) {
       if (k.origin === 'table' && usedBy(k.columns)) {
