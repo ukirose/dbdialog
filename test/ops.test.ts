@@ -401,6 +401,12 @@ describe('renaming a column inside expressions', () => {
   });
 });
 
+it('deletes a table without cutting the comment of several lines above it', () => {
+  const kept = 'CREATE TABLE a (id INT);\n\n/* Tables of the shop.\n-- b: its goods */\n';
+  const src = `${kept}CREATE TABLE b (id INT);\n`;
+  expect(applyOp(src, { op: 'table.delete', table: 'b' })).toBe(kept);
+});
+
 describe('renaming the column that partitions a table', () => {
   // A partition is often named like the column, and keeps its name.
   it.each([
@@ -453,6 +459,166 @@ describe('renaming the column that partitions a table', () => {
     expect(
       applyOp(src, { op: 'column.update', table: 't', column: 'y', set: { name: 'yr' } }),
     ).toBe(src.replace('(y INT)', '(yr INT)'));
+  });
+});
+
+describe('deleting a definition keeps the comments about the others', () => {
+  // Each comment names the definitions it is about: k is a key, chk a CHECK.
+  const LAYOUTS: Record<string, string> = {
+    'a line for each': `
+  a INT, -- a: behind
+  -- b: above
+  b INT, -- b: behind
+  -- c: above
+  c INT -- c: behind
+`,
+    '")" behind the last': `
+  a INT, -- a: behind
+  -- b: above
+  b INT, -- b: behind
+  -- c: above
+  c INT`,
+    '")" behind the last, comments behind': `
+  a INT, # a: behind
+  b INT, # b: behind
+  c INT /* c: behind */`,
+    'the first behind "("': `a INT, -- a: behind
+  -- b: above
+  b INT, -- b: behind
+  -- c: above
+  c INT
+`,
+    'commas in front': `
+    a INT -- a: behind
+  -- b: above
+  , b INT -- b: behind
+  -- c: above
+  , c INT -- c: behind
+`,
+    'commas in front, the first behind "("': `a INT -- a: behind
+  -- b: above
+  ,b INT -- b: behind
+  -- c: above
+  ,c INT`,
+    'two on a line': `
+  a INT, b INT, -- a b: behind
+  -- c: above
+  c INT
+`,
+    'two on the last line': `
+  -- a: above
+  a INT, -- a: behind
+  b INT, c INT -- b c: behind
+`,
+    'two on a line, a comma in front of the next': `
+  a INT, b INT -- a b: behind
+  , c INT
+`,
+    'one line, comments in front': '/* a: */ a INT, /* b: */ b INT, /* c: */ c INT',
+    'one line, comments behind': 'a INT /* a: */, b INT /* b: */, c INT /* c: */',
+    'one line, comments on both sides':
+      '/* a: 1 */ a INT /* a: 2 */, /* b: 1 */ b INT /* b: 2 */, /* c: 1 */ c INT /* c: 2 */',
+    'comments of several lines': `
+  a INT, /* a: behind
+            -- a: more */
+  /* b: above
+  -- b: more */
+  b INT, /* b: behind
+  */
+  /* c: above
+  # c: more */ c INT`,
+    'blank lines': `
+  a INT, -- a: behind
+
+  -- a b c: of the table
+
+  -- b: above
+  b INT, -- b: behind
+
+  -- c: above
+  c INT`,
+    'a key and a CHECK': `
+  a INT, b INT, c INT, -- a b c: behind
+  -- k: above
+  KEY k (a), -- k: behind
+  -- chk: above
+  CONSTRAINT chk CHECK (b > 0)`,
+  };
+  const COMMENT = /--[^\r\n]*|#[^\r\n]*|\/\*[\s\S]*?\*\//g;
+  const about = (comment: string) => (/([a-z ]+):/.exec(comment)?.[1] ?? '').trim().split(' ');
+
+  const names = (sql: string) => {
+    const t = table(sql, 't');
+    return [
+      ...t.columns.map((c) => c.name),
+      ...t.keys.map(() => 'k'),
+      ...t.checks.map(() => 'chk'),
+    ];
+  };
+  const remove = (sql: string, name: string): string => {
+    const op: Op =
+      name === 'k'
+        ? { op: 'key.delete', table: 't', target: ref(sql, 't', 'keys', 0) }
+        : name === 'chk'
+          ? { op: 'check.delete', table: 't', target: ref(sql, 't', 'checks', 0) }
+          : { op: 'column.delete', table: 't', column: name, cascade: true };
+    return applyOp(sql, op);
+  };
+
+  const cases = Object.entries(LAYOUTS).flatMap(([layout, body]) =>
+    (['\n', '\r\n'] as const).flatMap((nl) => {
+      const sql = `CREATE TABLE t (${body});\n`.replaceAll('\n', nl);
+      return names(sql)
+        .filter((name) => !layout.startsWith('a key') || name === 'k' || name === 'chk')
+        .map((name) => [layout, name, nl === '\n' ? 'LF' : 'CRLF', sql] as const);
+    }),
+  );
+  it.each(cases)('%s: without %s (%s)', (_layout, name, _nl, sql) => {
+    const out = remove(sql, name);
+    const kept = out.match(COMMENT) ?? [];
+    const others = (sql.match(COMMENT) ?? []).filter((c) => about(c).some((x) => x !== name));
+    expect(kept.filter((c) => others.includes(c))).toEqual(others);
+    expect(names(out)).toEqual(names(sql).filter((x) => x !== name));
+    expect(parseSchema(out).diagnostics).toEqual([]);
+  });
+
+  it.each([
+    [
+      'the last, with ")" on its line',
+      'b',
+      '(\n  id INT PRIMARY KEY, -- the identifier\n  b INT);\n',
+      '(\n  id INT PRIMARY KEY -- the identifier\n);\n',
+    ],
+    [
+      'the first, behind "("',
+      'b',
+      '(b INT, -- about b\n  -- the identifier\n  id INT);\n',
+      '(\n  -- the identifier\n  id INT);\n',
+    ],
+    [
+      'the second on a line',
+      'b',
+      '(\n  a INT, b INT, -- both\n  -- the identifier\n  id INT\n);\n',
+      '(\n  a INT, -- both\n  -- the identifier\n  id INT\n);\n',
+    ],
+    [
+      'one with its comma in front',
+      'b',
+      '(\r\n    a INT -- about a\r\n  -- about b\r\n  , b INT -- b too\r\n  -- the identifier\r\n  , id INT\r\n);\r\n',
+      '(\r\n    a INT -- about a\r\n  -- the identifier\r\n  , id INT\r\n);\r\n',
+    ],
+    [
+      'the first of those with a comma in front',
+      'b',
+      '(\n    b INT -- about b\n  -- the identifier\n  , id INT\n);\n',
+      '(\n  -- the identifier\n    id INT\n);\n',
+    ],
+    // What MySQL runs in a versioned comment belongs to the column, never to the one before it.
+    ['one with a versioned comment', 'b', '(a INT, b INT /*!80023 INVISIBLE */);\n', '(a INT);\n'],
+  ])('%s', (_what, column, before, after) => {
+    expect(applyOp(`CREATE TABLE t ${before}`, { op: 'column.delete', table: 't', column })).toBe(
+      `CREATE TABLE t ${after}`,
+    );
   });
 });
 
