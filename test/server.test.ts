@@ -3,7 +3,7 @@ import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createApp, listen } from '../src/server/http';
 import type { State } from '../src/server/state';
 import { SchemaFile } from '../src/server/state';
@@ -179,6 +179,129 @@ describe('HTTP API', () => {
     expect(layout.notation).toBe('idef1x');
     // Box positions stay as they were.
     expect(layout.tables.suppliers).toEqual({ x: 10, y: 20 });
+  });
+});
+
+describe('a schema file that is not UTF-8', () => {
+  const sql = (comment: string, table = 'orders') =>
+    `SET NAMES utf8mb4;\n\n-- ${comment}\nCREATE TABLE ${table} (\n  id INT PRIMARY KEY,\n  fee INT\n);\nCREATE TABLE notes (id INT PRIMARY KEY);\n`;
+  const utf8 = Buffer.from(sql('注文'));
+  // The same in Shift_JIS: Node.js reads that, but does not write it.
+  const shiftJis = Buffer.from(sql('\x92\x8d\x95\xb6'), 'latin1');
+  const addComment = {
+    op: 'column.update',
+    table: 'orders',
+    column: 'fee',
+    set: { comment: 'Yen' },
+  } as const;
+
+  let dir = '';
+  let path = '';
+  let file: SchemaFile;
+  let app: ReturnType<typeof createApp>;
+  let base = '';
+  const save = (bytes: Buffer) => {
+    writeFileSync(path, bytes);
+    file.reload();
+  };
+  const post = async (url: string, body: unknown) => {
+    const res = await fetch(`${base}${url}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Dbdialog': '1' },
+      body: JSON.stringify(body),
+    });
+    return { status: res.status, body: (await res.json()) as State & { error?: unknown } };
+  };
+  const refused = {
+    status: 422,
+    body: { error: { code: 'not-utf8', params: { file: 'schema.sql', line: 3 } } },
+  };
+
+  beforeEach(async () => {
+    dir = mkdtempSync(join(tmpdir(), 'dbdialog-utf8-'));
+    process.env.DBDIALOG_HOME = dir;
+    path = join(dir, 'schema.sql');
+    writeFileSync(path, utf8);
+    file = new SchemaFile(path, 'schema.sql');
+    app = createApp({ file, host: '127.0.0.1', port: 0, webRoot: null });
+    base = `http://127.0.0.1:${await listen(app.server, '127.0.0.1', 0)}`;
+  });
+  afterEach(() => {
+    app.close();
+    delete process.env.DBDIALOG_HOME;
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('is shown, but an edit is refused and leaves every byte', async () => {
+    expect(new TextDecoder('shift_jis').decode(shiftJis)).toBe(sql('注文'));
+    save(shiftJis);
+    const answer = await post('/api/ops', { ops: [addComment] });
+    expect(readFileSync(path).toString('latin1')).toBe(shiftJis.toString('latin1'));
+    expect(answer).toMatchObject(refused);
+    expect(file.state()).toMatchObject({ notUtf8: 3 });
+    expect(file.state().schema.tables.map((t) => t.name)).toEqual(['orders', 'notes']);
+  });
+
+  it('can be edited once it is saved as UTF-8', async () => {
+    save(shiftJis);
+    save(utf8);
+    expect(file.state()).toMatchObject({ notUtf8: null });
+    expect((await post('/api/ops', { ops: [addComment] })).status).toBe(200);
+    expect(readFileSync(path, 'utf8')).toBe(
+      sql('注文').replace('fee INT', "fee INT COMMENT 'Yen'"),
+    );
+  });
+
+  it('is noticed even when it reads the same as before', () => {
+    save(Buffer.from(sql('\ufffd')));
+    expect(file.state()).toMatchObject({ notUtf8: null });
+    save(Buffer.from(sql('\x92'), 'latin1'));
+    expect(file.state()).toMatchObject({ notUtf8: 3 });
+    save(Buffer.from(sql('\ufffd')));
+    expect(file.state()).toMatchObject({ notUtf8: null });
+  });
+
+  it('takes no suggestion, new or waiting, until it is UTF-8 again', async () => {
+    const made = await post('/api/threads', { ops: [addComment] });
+    const id = made.body.threads[0]?.id;
+    save(shiftJis);
+    expect(await post('/api/threads', { ops: [addComment] })).toMatchObject(refused);
+    expect(await post('/api/threads/apply', { id })).toMatchObject(refused);
+    expect(readFileSync(path)).toEqual(shiftJis);
+    expect(file.state().threads).toMatchObject([{ id, closed: null }]);
+    save(utf8);
+    expect((await post('/api/threads/apply', { id })).status).toBe(200);
+    expect(readFileSync(path, 'utf8')).toContain("COMMENT 'Yen'");
+  });
+
+  it('keeps an edit to undo until it is UTF-8 again', async () => {
+    const { body } = await post('/api/ops', { ops: [addComment] });
+    const edited = readFileSync(path);
+    save(shiftJis);
+    expect(await post('/api/undo', { id: body.edit })).toMatchObject(refused);
+    expect(readFileSync(path)).toEqual(shiftJis);
+    save(edited);
+    expect((await post('/api/undo', { id: body.edit })).status).toBe(200);
+    expect(readFileSync(path)).toEqual(utf8);
+  });
+
+  it('keeps the saved places of tables whose names cannot be read', () => {
+    const saved = () =>
+      (JSON.parse(readFileSync(`${path}.layout.json`, 'utf8')) as { tables: object }).tables;
+    save(Buffer.from(sql('', '注文')));
+    file.saveLayout({ 注文: { x: 24, y: 48 }, notes: { x: 0, y: 0 } });
+    save(Buffer.from(sql('', '\x92\x8d\x95\xb6'), 'latin1'));
+    file.saveLayout({ notes: { x: 240, y: 0 } });
+    expect(saved()).toEqual({ 注文: { x: 24, y: 48 }, notes: { x: 240, y: 0 } });
+  });
+
+  it('is not one that only starts with a BOM, which stays', async () => {
+    save(Buffer.from(`\ufeff${sql('注文')}`));
+    expect(file.state()).toMatchObject({ notUtf8: null });
+    expect((await post('/api/ops', { ops: [addComment] })).status).toBe(200);
+    expect(readFileSync(path, 'utf8')).toBe(
+      `\ufeff${sql('注文')}`.replace('fee INT', "fee INT COMMENT 'Yen'"),
+    );
   });
 });
 
