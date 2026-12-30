@@ -14,7 +14,14 @@ export interface SchemaText {
 export function readSchema(path: string): SchemaText {
   const bytes = readFileSync(path);
   const text = bytes.toString('utf8');
-  return { text, notUtf8: isUtf8(bytes) ? null : positionOf(text, text.indexOf('\ufffd')).line };
+  return { text, notUtf8: isUtf8(bytes) ? null : lineOfChange(bytes, Buffer.from(text)) };
+}
+
+/** The line of the first byte that is not the same in both. */
+function lineOfChange(a: Buffer, b: Buffer): number {
+  let at = 0;
+  while (a[at] === b[at]) at++;
+  return positionOf(a.toString('latin1', 0, at), at).line;
 }
 
 /** The text, for what needs every character of it. `file`: its name for the user. */
