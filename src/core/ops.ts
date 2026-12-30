@@ -798,6 +798,11 @@ class Ctx {
         .filter((o) => o !== c && test(o))
         .map((o) => o.name)
         .join(', ');
+    // PARTITION BY KEY () takes the columns of the primary key.
+    const partitions = t.partitionBy.some(
+      (s) =>
+        uses(s) || (this.tokens(s).length === 0 && t.primaryKey && usedBy(t.primaryKey.columns)),
+    );
     // What cannot go with the column: the refusal has no `count`, which offers to cascade.
     const user = [
       {
@@ -806,7 +811,7 @@ class Ctx {
         by: others((o) => uses(o.generated?.exprSpan)),
       },
       { use: 'default', what: 'the DEFAULT of', by: others((o) => uses(o.default?.valueSpan)) },
-      { use: 'partition', what: 'PARTITION BY of', by: t.partitionBy.some(uses) ? t.name : '' },
+      { use: 'partition', what: 'PARTITION BY of', by: partitions ? t.name : '' },
     ].find((u) => u.by);
     if (user)
       throw new OpError('referenced', `${user.what} ${user.by} uses ${c.name}`, {
