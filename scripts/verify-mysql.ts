@@ -173,6 +173,22 @@ const EDITS: Record<string, Op[]> = {
     { op: 'table.rename', table: '章', to: '節' },
     { op: 'table.setComment', table: '作品', comment: '書かれた作品' },
   ],
+  'keywords.sql': [
+    // The words in these expressions that are units, types and clauses have to stay.
+    { op: 'column.update', table: 'bookings', column: 'date', set: { name: 'held_on' } },
+    { op: 'column.update', table: 'bookings', column: 'day', set: { name: 'days' } },
+    { op: 'column.update', table: 'bookings', column: 'end', set: { name: 'until' } },
+    { op: 'column.update', table: 'bookings', column: 'interval', set: { name: 'every' } },
+    { op: 'column.update', table: 'visits', column: 'year', set: { name: 'yr' } },
+    { op: 'column.update', table: 'logs', column: 'day', set: { name: 'logged_on' } },
+    { op: 'column.update', table: 'logs', column: 'hour', set: { name: 'h' } },
+    { op: 'column.delete', table: 'bookings', column: 'month' },
+    { op: 'column.delete', table: 'bookings', column: 'next_date' },
+    { op: 'column.delete', table: 'bookings', column: 'every' },
+    { op: 'column.delete', table: 'visits', column: 'day' },
+    // The last column, with ")" on its line and a comment behind the one before it.
+    { op: 'column.delete', table: 'rooms', column: 'time' },
+  ],
 };
 
 let failures = 0;
