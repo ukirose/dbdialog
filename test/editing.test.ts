@@ -94,6 +94,12 @@ describe('CHECK constraints', () => {
       ['delivery_kind', 'address_id'],
     ]);
   });
+
+  it('do not take a unit or a type for the column spelled like it', () => {
+    const sql =
+      "CREATE TABLE t (day INT, date DATE, c DATE, CHECK (c + INTERVAL 1 DAY < DATE '2026-01-01'), CHECK (c + INTERVAL t.day DAY > date));";
+    expect(view(sql)[0]?.checks.map((c) => c.columns)).toEqual([['c'], ['day', 'date', 'c']]);
+  });
 });
 
 describe('SQL colors', () => {

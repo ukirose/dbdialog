@@ -171,6 +171,14 @@ export const FK_CASES: FkCase[] = [
     lint: null,
   },
   {
+    name: 'a unit in a STORED column, CASCADE',
+    parent: 'id INT PRIMARY KEY',
+    child:
+      'day INT, c DATE, s DATE AS (c + INTERVAL 1 DAY) STORED, FOREIGN KEY (day) REFERENCES p (id) ON DELETE CASCADE',
+    mysqlError: null,
+    lint: null,
+  },
+  {
     name: 'same ENUM',
     parent: "k ENUM('a','b') PRIMARY KEY",
     child: "k ENUM('a','b'), FOREIGN KEY (k) REFERENCES p (k)",

@@ -331,6 +331,76 @@ describe('edits come back to the original text when undone', () => {
   });
 });
 
+describe('renaming a column inside expressions', () => {
+  /** The expression of the column result, after `date`, `day` … of the table got another name. */
+  const renamed = (column: string, to: string, expr: string, type = 'INT'): string => {
+    const src = `CREATE TABLE t (${column} ${type}, c DATETIME, result INT AS (${expr}));\n`;
+    const name = table(src, 't').columns[0]?.name ?? '';
+    const out = applyOp(src, {
+      op: 'column.update',
+      table: 't',
+      column: name,
+      set: { name: to },
+    });
+    return table(out, 't').columns.find((c) => c.name === 'result')?.generated?.expr ?? '';
+  };
+
+  it.each([
+    // Types.
+    ['date', 'held_on', 'CAST(c AS DATE)', 'CAST(c AS DATE)'],
+    ['date', 'held_on', 'CONVERT(date, DATE)', 'CONVERT(held_on, DATE)'],
+    [
+      'date',
+      'held_on',
+      'CONVERT(IF(c > 1, date, c), DATE)',
+      'CONVERT(IF(c > 1, held_on, c), DATE)',
+    ],
+    ['date', 'held_on', "GET_FORMAT(DATE, 'USA')", "GET_FORMAT(DATE, 'USA')"],
+    [
+      'date',
+      'held_on',
+      "JSON_VALUE(c, '$.a' RETURNING DATE)",
+      "JSON_VALUE(c, '$.a' RETURNING DATE)",
+    ],
+    ['array', 'list', 'CAST(array AS UNSIGNED ARRAY)', 'CAST(list AS UNSIGNED ARRAY)'],
+    // Literals.
+    ['date', 'held_on', "date >= DATE '2026-01-01'", "held_on >= DATE '2026-01-01'"],
+    ['d', 'held_on', "d >= {d '2026-01-01'}", "held_on >= {d '2026-01-01'}"],
+    // Units.
+    ['day', 'dow', 'c + INTERVAL 1 DAY', 'c + INTERVAL 1 DAY'],
+    ['day', 'dow', 'c + INTERVAL day DAY', 'c + INTERVAL dow DAY'],
+    ['day', 'dow', 'c + INTERVAL (day) DAY', 'c + INTERVAL (dow) DAY'],
+    ['day', 'dow', 'c - INTERVAL -day DAY', 'c - INTERVAL -dow DAY'],
+    ['day', 'dow', 'EXTRACT(DAY FROM day)', 'EXTRACT(DAY FROM dow)'],
+    ['day', 'dow', 'TIMESTAMPDIFF(DAY, day, c)', 'TIMESTAMPDIFF(DAY, dow, c)'],
+    ['day', 'dow', 'TIMESTAMPADD(DAY, day, c)', 'TIMESTAMPADD(DAY, dow, c)'],
+    ['`interval`', 'n', 'c + INTERVAL `interval` DAY', 'c + INTERVAL `n` DAY'],
+    // The words of other clauses.
+    [
+      'end',
+      'until',
+      'CASE WHEN end > c THEN end ELSE NULL END',
+      'CASE WHEN until > c THEN until ELSE NULL END',
+    ],
+    ['unknown', 'x', 'unknown IS NOT UNKNOWN AND NOT unknown', 'x IS NOT UNKNOWN AND NOT x'],
+    ['member', 'x', 'member MEMBER OF (c)', 'x MEMBER OF (c)'],
+    ['escape', 'x', "escape LIKE 'a|%' ESCAPE '|'", "x LIKE 'a|%' ESCAPE '|'"],
+    ['sounds', 'x', 'c SOUNDS LIKE sounds', 'c SOUNDS LIKE x'],
+    ['utf8mb4', 'x', 'CONVERT(utf8mb4 USING utf8mb4)', 'CONVERT(x USING utf8mb4)'],
+    // Functions, and the words that a column follows.
+    ['year', 'yr', 'YEAR(c) = year', 'YEAR(c) = yr'],
+    ['a', 'x', 'TRIM(LEADING a FROM a)', 'TRIM(LEADING x FROM x)'],
+    ['a', 'x', 'c NOT BETWEEN a AND a', 'c NOT BETWEEN x AND x'],
+    // After a dot stands a column, even one spelled like a reserved word.
+    ['a', 'x', 't.a + db.t.a', 't.x + db.t.x'],
+    ['a', 'order', 't.a + a', 't.`order` + `order`'],
+    ['`order`', 'x', 't.order + `order`', 't.x + `x`'],
+    ['t', 'x', 't.c + t', 't.c + x'],
+  ])('%s to %s in %s', (column, to, before, after) => {
+    expect(renamed(column, to, before)).toBe(after);
+  });
+});
+
 describe('converting what MySQL 8.0 would ignore', () => {
   it('turns an inline REFERENCES into a table-level FOREIGN KEY with the same clause', () => {
     const src =
