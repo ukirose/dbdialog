@@ -278,6 +278,16 @@ export const en = {
   'error.not-found': 'Not found. The file may have changed.',
   'error.invalid': (p) => `Could not write it back: ${p.message}`,
   'error.referenced': (p) => `Still used by other constraints: ${p.message}`,
+  'error.column-used': (p) => {
+    const why: Record<string, string> = {
+      generated: `a generated column uses it (${p.by}).`,
+      default: `the DEFAULT of a column uses it (${p.by}).`,
+      partition: 'PARTITION BY of the table uses it.',
+    };
+    return `"${p.column}" cannot be deleted: ${why[p.use ?? 'generated']}`;
+  },
+  'error.not-utf8': (p) =>
+    `${p.file} is not UTF-8 (line ${p.line}), so it cannot be edited here. Save it as UTF-8.`,
   'error.exists': (p) => `That name already exists: ${p.message}`,
   'error.network': 'The server did not answer.',
   'error.other': (p) => `Error: ${p.message}`,
