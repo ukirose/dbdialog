@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.3.0
+
+### Changed
 
 - Boxes move by whole rows (24px, before 8px), and the background is plain. While a box is moved, lines show where it can go, and an outline where it will. A layout saved before opens on the new grid. Its lines may run behind boxes until _Auto layout_ routes them anew.
 - A box let go on another one goes to the nearest free place, and one moved with the keys stops beside it.
