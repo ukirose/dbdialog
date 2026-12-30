@@ -240,10 +240,15 @@ function diagText(d: ViewDiagnostic): string {
   return t(`diag.${d.code}`, d.params);
 }
 
+/** Whether what still uses it can be deleted with it: those constraints are counted. */
+const cascades = (e: ApiError) => e.code === 'referenced' && e.params?.count !== undefined;
+
 function errorText(e: ApiError): string {
   if (e.code === 'conflict' || e.code === 'not-found' || e.code === 'network')
     return t(`error.${e.code}`);
   if (e.code === 'impossible') return t(`diag.${e.params?.why}`, e.params);
+  if (e.code === 'not-utf8') return t('error.not-utf8', e.params);
+  if (e.code === 'referenced' && !cascades(e)) return t('error.column-used', e.params);
   if (e.code === 'invalid' || e.code === 'referenced' || e.code === 'exists')
     return t(`error.${e.code}`, { message: e.message });
   return t('error.other', { message: e.message });
@@ -472,7 +477,7 @@ function Diagram() {
     }
     const r = step.kind === 'edit' ? await undoEdit(step.id) : await talk.resolve(step.id);
     if (!r.ok) {
-      const later = r.error.code === 'network';
+      const later = r.error.code === 'network' || r.error.code === 'not-utf8';
       setToast({ text: later ? errorText(r.error) : t('undo.blocked'), tone: 'error' });
       return later ? 'later' : null;
     }
@@ -572,7 +577,7 @@ function Diagram() {
         return true;
       }
       if (
-        r.error.code === 'referenced' &&
+        cascades(r.error) &&
         cascade &&
         (await confirmDialog({
           title: t('cascade.title'),
@@ -1940,6 +1945,12 @@ function Diagram() {
           <Flash full variant="warning" className="banner">
             <AlertIcon />
             {t('app.missing', { file: state.schema.file })}
+          </Flash>
+        )}
+        {!state.missing && state.notUtf8 !== null && (
+          <Flash full variant="warning" className="banner">
+            <AlertIcon />
+            {t('error.not-utf8', { file: state.schema.file, line: state.notUtf8 })}
           </Flash>
         )}
         <main ref={main} className={`main${commenting ? ' is-commenting' : ''}`}>

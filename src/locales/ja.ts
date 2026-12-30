@@ -275,6 +275,16 @@ export const ja: Record<MessageKey, Message> = {
   'error.not-found': '対象が見つかりません。ファイルが書き換わった可能性があります。',
   'error.invalid': (p) => `書き戻せませんでした: ${p.message}`,
   'error.referenced': (p) => `ほかの制約が参照しています: ${p.message}`,
+  'error.column-used': (p) => {
+    const why: Record<string, string> = {
+      generated: `生成列（${p.by}）が使っている`,
+      default: `ほかの列（${p.by}）の DEFAULT が使っている`,
+      partition: '表の PARTITION BY が使っている',
+    };
+    return `列「${p.column}」は、${why[p.use ?? 'generated']}ので削除できません。`;
+  },
+  'error.not-utf8': (p) =>
+    `${p.file} は UTF-8 ではないので（${p.line}行目）、ここでは編集できません。UTF-8 で保存し直してください。`,
   'error.exists': (p) => `同じ名前がすでにあります: ${p.message}`,
   'error.network': 'サーバーに届きませんでした。',
   'error.other': (p) => `エラー: ${p.message}`,

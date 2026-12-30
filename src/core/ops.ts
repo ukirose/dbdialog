@@ -17,6 +17,7 @@ import {
   type TextEdit,
   typeColumn,
 } from './edit';
+import { columnsIn, columnTokens } from './expression';
 import { isTrivia, lex, type Token } from './lexer';
 import type {
   CheckDef,
@@ -100,6 +101,8 @@ export type OpErrorCode =
   | 'invalid'
   | 'referenced'
   | 'exists'
+  /** The file is not UTF-8, so writing it back would destroy text; `params.line` is where. */
+  | 'not-utf8'
   /** MySQL would refuse the result (refusals.ts); `params.why` is the code of the problem. */
   | 'impossible';
 
@@ -291,27 +294,95 @@ class Ctx {
     e.insert(prev.span.end, `${this.style.listSep}${text}`);
   }
 
+  /** Removes a definition, one comma and the comments about it. Those about its neighbors stay. */
   removeDef(e: Edits, t: TableDef, def: CreateDefinition): void {
     const src = this.src;
     const idx = this.defIndex(t, def);
     if (t.defs.length === 1) throw new OpError('invalid', 'a table needs at least one definition');
-    const isLast = idx === t.defs.length - 1;
-    const ls = lineStart(src, def.span.start);
-    const afterEnd = isLast ? def.span.end : (t.commas[idx] as number) + 1;
-    if (onlySpaces(src, ls, def.span.start) && restOfLineIsTrivia(src, afterEnd)) {
-      const floor = idx > 0 ? (t.commas[idx - 1] as number) + 1 : t.open + 1;
-      const start = Math.max(attachedCommentStart(src, ls, floor), floor);
-      e.remove({ start, end: nextLineStart(src, afterEnd) });
-      if (isLast) {
-        const comma = t.commas[idx - 1] as number;
-        e.remove({ start: comma, end: comma + 1 });
+    const { start } = def.span;
+    const [prev, next] = [t.defs[idx - 1], t.defs[idx + 1]];
+    const [before, after] = [t.commas[idx - 1], t.commas[idx]];
+    const comma = (at: number): Span => ({ start: at, end: at + 1 });
+    const isComment = (x: Token) => isTrivia(x) && x.kind !== 'ws';
+    const isBreak = (x: Token) => x.kind === 'ws' && x.text.includes('\n');
+    // A versioned comment that brings its own comma: /*!80016 , CONSTRAINT z CHECK (a > 0) */
+    const holds = (x: Token) => x.kind === 'exec_comment' && /^\/\*!\d*\s*,|,\s*\*\/$/.test(x.text);
+
+    // Where its line starts and ends; null where a neighbor, "(" or ")" is on that line.
+    const ahead = lex(src, prev?.span.end ?? t.open + 1, start);
+    const above = ahead.findLast(isBreak);
+    const line = above ? lineStart(src, above.end) : null;
+    const behind = lex(src, def.span.end, next?.span.start ?? t.close);
+    // MySQL runs a versioned comment: /*!80023 INVISIBLE */ is a part of the column before it.
+    const partEnd = (toks: Token[], comma: number) =>
+      toks.findLast((x) => x.kind === 'exec_comment' && x.start < comma)?.end;
+    const held = behind.findIndex(holds); // What follows it belongs to that definition.
+    const end =
+      partEnd(held < 0 ? behind : behind.slice(0, held), after ?? t.close) ?? def.span.end;
+
+    const heldBehind = behind.some((x) => holds(x) && x.start < (after ?? t.close));
+    const heldAhead =
+      ahead.some((x) => holds(x) && x.start > (before ?? t.open)) ||
+      behind.some((x) => holds(x) && x.start > (after ?? t.close));
+    if (heldBehind || heldAhead) {
+      // The definition in the comment stays, with the comma on the other side.
+      if (before !== undefined && !heldAhead) {
+        const between = src.slice(before + 1, start);
+        if (between.trim() === '') e.remove({ start: before, end });
+        else {
+          e.remove(comma(before));
+          e.remove({ start, end });
+        }
+      } else if (after !== undefined && !heldBehind) {
+        e.remove({ start, end: after + 1 });
+      } else {
+        throw new OpError(
+          'invalid',
+          'deleting this definition could remove another definition in the adjacent versioned comment or make the SQL invalid',
+        );
       }
       return;
     }
-    if (!isLast) {
-      e.remove({ start: def.span.start, end: (t.defs[idx + 1] as CreateDefinition).span.start });
+    const below = behind.find((x) => isBreak(x) && x.start >= end);
+    const eol = below ? lineEnd(src, below.start) : null;
+    // "a INT, b INT, -- both": what stands behind the last of them is about both.
+    const shared = prev !== undefined && line === null;
+
+    const commaBehind = after !== undefined && eol !== null && after < eol;
+    // Some files write the commas in front: "  , b INT".
+    const inFront = before !== undefined && line !== null && before >= line && !commaBehind;
+    const floor = inFront
+      ? (partEnd(ahead, before) ?? (prev as CreateDefinition).span.end)
+      : (before ?? t.open) + 1;
+    const top = line === null ? start : attachedCommentStart(src, line, floor);
+
+    if (line !== null && eol !== null && onlySpaces(src, line, inFront ? before : start)) {
+      // It has its lines to itself.
+      e.remove({ start: top, end: nextLineStart(src, eol) });
+      if (after === undefined && !inFront) e.remove(comma(before as number));
+      // The next one has its comma in front, and is the first now.
+      if (after !== undefined && !inFront && !commaBehind) e.replace(comma(after), ' ');
+    } else if (next === undefined || after === undefined) {
+      // The last, with ")" or another definition on its line.
+      if (!shared && !inFront && lex(src, floor, top).some(isComment)) {
+        e.remove(comma(before as number));
+        e.remove({ start: top, end });
+      } else {
+        e.remove({ start: before as number, end });
+      }
+    } else if (eol === null) {
+      const nextComment = behind.find((x) => isComment(x) && x.start > after);
+      e.remove({ start, end: nextComment?.start ?? next.span.start });
     } else {
-      e.remove({ start: t.commas[idx - 1] as number, end: def.span.end });
+      const own = !shared ? eol : commaBehind ? after : end;
+      if (!behind.some((x) => isComment(x) && x.start >= own)) {
+        e.remove({ start, end: next.span.start });
+      } else if (shared) {
+        e.remove({ start: before as number, end: own });
+      } else {
+        e.remove({ start, end: eol });
+        if (!commaBehind) e.replace(comma(after), ' ');
+      }
     }
   }
 
@@ -379,25 +450,15 @@ class Ctx {
     return encodeString(value, quote);
   }
 
-  /** Renames the uses of a column inside an expression (CHECK, AS (…), DEFAULT (…)). */
+  /** Renames the uses of a column inside an expression (CHECK, AS (…), DEFAULT (…), PARTITION BY). */
   renameInExpr(e: Edits, s: Span, from: string, to: string): void {
-    const toks = this.tokens(s);
-    toks.forEach((tok, i) => {
-      if (tok.kind !== 'ident' && tok.kind !== 'qident') return;
-      if (!sameName(unquoteIdent(tok.text), from)) return;
-      const prev = toks[i - 1];
-      const next = toks[i + 1];
-      if (next?.text === '(' || next?.text === '.' || prev?.text === '.') return;
-      e.replace(tok, this.name(to, { quoted: tok.kind === 'qident' }));
-    });
+    for (const tok of columnTokens(this.src, s)) {
+      if (sameName(unquoteIdent(tok.text), from))
+        e.replace(tok, this.name(to, { quoted: tok.kind === 'qident' }));
+    }
   }
   mentions(s: Span, column: string): boolean {
-    return this.tokens(s).some(
-      (tok, i, all) =>
-        (tok.kind === 'ident' || tok.kind === 'qident') &&
-        sameName(unquoteIdent(tok.text), column) &&
-        all[i + 1]?.text !== '(',
-    );
+    return columnsIn(this.src, s).has(column.toLowerCase());
   }
 
   // ---- operations ----
@@ -557,7 +618,7 @@ class Ctx {
     const floor = prev ? (prev.delimiter?.end ?? prev.span.end) : 0;
     const ls = lineStart(src, t.stmt.start);
     let start = onlySpaces(src, ls, t.stmt.start)
-      ? Math.max(attachedCommentStart(src, ls, floor), floor)
+      ? attachedCommentStart(src, ls, floor)
       : t.stmt.start;
     const endPos = t.stmt.delimiter?.end ?? t.stmt.contentEnd;
     let end = restOfLineIsTrivia(src, endPos) ? nextLineStart(src, endPos) : endPos;
@@ -751,6 +812,7 @@ class Ctx {
       if (other.default && src[other.default.valueSpan.start] === '(')
         this.renameInExpr(e, other.default.valueSpan, c.name, to);
     }
+    for (const s of t.partitionBy) this.renameInExpr(e, s, c.name, to);
   }
 
   columnDelete(tableName: string, columnName: string, cascade: boolean): string | TextEdit[] {
@@ -763,20 +825,34 @@ class Ctx {
           (p.column && sameName(p.column, c.name)) ||
           (p.expr !== null && this.mentions(p.span, c.name)),
       );
-    const generatedUsers = t.columns.filter(
-      (o) => o !== c && o.generated && this.mentions(o.generated.exprSpan, c.name),
+    const uses = (s: Span | undefined) => s !== undefined && this.mentions(s, c.name);
+    const others = (test: (o: ColumnDef) => boolean) =>
+      t.columns
+        .filter((o) => o !== c && test(o))
+        .map((o) => o.name)
+        .join(', ');
+    // PARTITION BY KEY () takes the columns of the primary key.
+    const partitions = t.partitionBy.some(
+      (s) =>
+        uses(s) || (this.tokens(s).length === 0 && t.primaryKey && usedBy(t.primaryKey.columns)),
     );
-    if (generatedUsers.length > 0) {
-      throw new OpError(
-        'referenced',
-        `generated column ${generatedUsers[0]?.name} uses ${c.name}`,
-        {
-          table: t.name,
-          column: c.name,
-          by: generatedUsers.map((g) => g.name).join(', '),
-        },
-      );
-    }
+    // What cannot go with the column: the refusal has no `count`, which offers to cascade.
+    const user = [
+      {
+        use: 'generated',
+        what: 'generated column',
+        by: others((o) => uses(o.generated?.exprSpan)),
+      },
+      { use: 'default', what: 'the DEFAULT of', by: others((o) => uses(o.default?.valueSpan)) },
+      { use: 'partition', what: 'PARTITION BY of', by: partitions ? t.name : '' },
+    ].find((u) => u.by);
+    if (user)
+      throw new OpError('referenced', `${user.what} ${user.by} uses ${c.name}`, {
+        table: t.name,
+        column: c.name,
+        use: user.use,
+        by: user.by,
+      });
     const ops: Op[] = [];
     for (const k of [...(t.primaryKey ? [t.primaryKey] : []), ...t.keys]) {
       if (k.origin === 'table' && usedBy(k.columns)) {

@@ -20,4 +20,5 @@ export const FIXTURES = [
   'orders.sql',
   'antipatterns.sql',
   'japanese.sql',
+  'keywords.sql',
 ] as const;

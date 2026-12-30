@@ -228,6 +228,14 @@ export const REFUSED_CASES: RefusedCase[] = [
     mysqlError: null,
     lint: null,
   },
+  {
+    name: 'CHECK with a unit spelled like the column',
+    sql: child(
+      "day INT, b DATE, CHECK (b + INTERVAL 1 DAY > '2026-01-01'), FOREIGN KEY (day) REFERENCES p (id) ON UPDATE CASCADE",
+    ),
+    mysqlError: null,
+    lint: null,
+  },
   // Names
   {
     name: 'two foreign keys of one name',

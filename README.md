@@ -250,7 +250,10 @@ curl -X POST http://127.0.0.1:4321/api/ops -H 'Content-Type: application/json' -
 
 - Only `CREATE TABLE` is drawn. `ALTER TABLE` and `CREATE INDEX` are kept in the file and listed in the overview, not drawn.
 - One schema file per server.
-- Renaming a column updates its uses in keys, foreign keys (in every table) and in `CHECK`, generated and `DEFAULT` expressions of its table; it does not look into triggers or views.
+- If `schema.sql` isn't UTF-8, DBdialog preserves every byte to prevent character loss. The diagram shows what DBdialog can read. With Shift_JIS, unreadable characters appear garbled. With UTF-16, no tables appear. A banner explains why editing is disabled and gives the number of the first line with invalid UTF-8. Save as UTF-8 to edit without restarting. `dbdialog lint`, `dbdialog mermaid`, and `dbdialog snapshot` require UTF-8.
+- Renaming a column updates its uses in keys, foreign keys (in every table) and in `CHECK`, generated and `DEFAULT` expressions and the `PARTITION BY` clause of its table. It does not look into triggers or views.
+- DBdialog ignores the contents of versioned comments among column definitions. It does read `PARTITION BY` in versioned comments. Renaming `a` leaves `/*!80016 CONSTRAINT z CHECK (a > 0), */` unchanged. You can delete `a` even though the comment refers to it. DBdialog keeps the comment when you delete an adjacent definition. If it can't keep the comment, it blocks the deletion.
+- With `PARTITION BY KEY ()`, you specify no columns. MySQL partitions the table by the primary key. If there's no primary key, it uses a `UNIQUE` key. DBdialog prevents you from dropping a column in the primary key. You can still drop either key or a column in a `UNIQUE` key. If no usable key remains, MySQL rejects the resulting `schema.sql`.
 - Double quotes are read as strings (MySQL's default `sql_mode`; `ANSI_QUOTES` is not supported).
 
 ## Development
@@ -273,8 +276,8 @@ With Claude Code, lint, types and unit tests run by themselves: when Claude is a
 ### Testing
 
 - `test/ops.test.ts` checks that edits change nothing but their target: whole-file comparisons for common edits, a dozen edit/undo pairs that must restore the original byte for byte, and a session of edits after which every untouched `CREATE TABLE` is identical.
-- `test/fixtures/fk-cases.ts` holds 27 foreign keys with the error MySQL 8.0.46 gives for each (or none). The unit tests check DBdialog's reports against it; `npm run verify:mysql` replays every case in a real MySQL.
-- `npm run verify:mysql` also runs three fixtures (a library, a marketplace, and one in Japanese), before and after a series of diagram edits, in `mysql:8.0`, then compares MySQL's catalog with DBdialog's model: every comment (Japanese included), the number of `CHECK` constraints, generated column storage, and each foreign key's columns and `ON DELETE` rule. It also confirms that MySQL 8.0 really ignores an inline `REFERENCES`.
+- `test/fixtures/fk-cases.ts` holds 28 foreign keys with the error MySQL 8.0.46 gives for each (or none). The unit tests check DBdialog's reports against it; `npm run verify:mysql` replays every case in a real MySQL.
+- `npm run verify:mysql` also runs four fixtures (a library, a marketplace, one in Japanese, and one with columns named like SQL keywords), before and after a series of diagram edits, in `mysql:8.0`, then compares MySQL's catalog with DBdialog's model: every comment (Japanese included), the number of `CHECK` constraints, generated column storage, and each foreign key's columns and `ON DELETE` rule. It also confirms that MySQL 8.0 really ignores an inline `REFERENCES`.
 
 ## License
 

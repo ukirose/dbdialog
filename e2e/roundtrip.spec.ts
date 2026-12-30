@@ -1,4 +1,4 @@
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import {
   copyFileSync,
   existsSync,
@@ -143,6 +143,125 @@ test('an edit made to the file shows up in the diagram without a reload', async 
     ),
   );
   await expect(node(page, 'tenants')).toContainText('created_at');
+});
+
+test('a late answer to an edit does not hide what the file got meanwhile', async ({ page }) => {
+  let answer = () => {};
+  const held = new Promise<void>((done) => {
+    answer = done;
+  });
+  await page.route('**/api/ops', async (route) => {
+    const response = await route.fetch();
+    await held;
+    await route.fulfill({ response });
+  });
+  await rowOf(page, 'loans', 'fee').locator('.cell-type').dblclick();
+  await page.locator('.cell-input').fill('DECIMAL(9,2)');
+  await page.keyboard.press('Enter');
+  await expect.poll(read).toContain('DECIMAL(9,2)');
+  writeFileSync(file, `${read()}CREATE TABLE extra (id INT);\n`);
+  await expect(node(page, 'extra')).toBeVisible();
+  const answered = page.waitForResponse('**/api/ops');
+  answer();
+  await answered;
+  // The edit can be undone once its answer is there.
+  const bar = page.getByRole('toolbar', { name: 'View' });
+  await expect(bar.getByRole('button', { name: 'Undo' })).toBeEnabled();
+  await expect(node(page, 'extra')).toBeVisible();
+});
+
+test('an edit shows after a restart of the server, before the page is connected again', async ({
+  page,
+}) => {
+  const dir = mkdtempSync(join(tmpdir(), 'dbdialog-restart-'));
+  const schema = join(dir, 'schema.sql');
+  writeFileSync(schema, 'CREATE TABLE a (id INT);\n');
+  const url = 'http://127.0.0.1:4398';
+  const start = async () => {
+    const server = spawn(process.execPath, ['dist/cli.mjs', schema, '--port', '4398'], {
+      env: { ...process.env, DBDIALOG_HOME: dir },
+    });
+    await expect(async () => {
+      expect((await page.request.get(`${url}/api/state`)).ok()).toBe(true);
+    }).toPass();
+    return server;
+  };
+  const type = async (text: string) => {
+    await rowOf(page, 'a', 'id').locator('.cell-type').dblclick();
+    await page.locator('.cell-input').fill(text);
+    await page.keyboard.press('Enter');
+    await expect(rowOf(page, 'a', 'id').locator('.cell-type')).toHaveText(text);
+  };
+  let server = await start();
+  try {
+    await page.goto(url);
+    await expect(page.locator('.app[data-fitted="true"]')).toBeVisible();
+    await type('BIGINT');
+    await type('SMALLINT');
+    await page.route('**/api/events', (route) => route.abort());
+    server.kill();
+    await expect(page.getByText('Disconnected')).toBeVisible();
+    server = await start(); // It counts the versions of the file from the start again.
+    await type('TINYINT');
+  } finally {
+    server.kill();
+  }
+});
+
+test('a file that is not UTF-8 shows, and keeps its bytes until it is saved as UTF-8', async ({
+  page,
+}) => {
+  const fee = rowOf(page, 'loans', 'fee');
+  const type = async (text: string) => {
+    await fee.locator('.cell-type').dblclick();
+    await page.locator('.cell-input').fill(text);
+    await page.keyboard.press('Enter');
+  };
+  await type('DECIMAL(9,2)');
+  await expect.poll(read).toContain('DECIMAL(9,2)');
+  await expect(page.locator('.cell-input')).toHaveCount(0);
+  const edited = read();
+  // 注文 in Shift_JIS, on a line of its own at the end.
+  const shiftJis = Buffer.from(`${edited}-- \x92\x8d\x95\xb6\n`, 'latin1');
+  writeFileSync(file, shiftJis);
+  const reason = `is not UTF-8. The first error is on line ${edited.split('\n').length}.`;
+  const banner = page.locator('.banner');
+  await expect(banner).toContainText(reason);
+  await expect(page.locator('.react-flow__node')).toHaveCount(7);
+  await still(page); // Editing zooms in.
+  await type('DECIMAL(8,2)');
+  const toast = page.getByRole('alert');
+  await expect(toast).toContainText(reason);
+  await page.keyboard.press('Escape');
+  await toast.getByRole('button').click();
+  await expect(toast).toHaveCount(0);
+  const back = page.getByRole('toolbar', { name: 'View' }).getByRole('button', { name: 'Undo' });
+  await back.click();
+  await expect(toast).toContainText(reason);
+  expect(readFileSync(file)).toEqual(shiftJis);
+  writeFileSync(file, `${edited}-- 注文\n`);
+  await expect(banner).toHaveCount(0);
+  await back.click(); // Not lost by the try before.
+  await expect.poll(read).toBe(`${original}-- 注文\n`);
+});
+
+test('a column that a generated column uses is not deleted, and the reason is there', async ({
+  page,
+}) => {
+  const remove = async (table: string, column: string) => {
+    await rowOf(page, table, column).click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Delete this column' }).click();
+  };
+  await remove('member_codes', 'deleted_at');
+  await expect(page.getByRole('alert')).toContainText(
+    `Can't delete "deleted_at". It's used in generated column expressions for alive.`,
+  );
+  await expect(page.getByRole('alertdialog')).toHaveCount(0);
+  expect(read()).toBe(original);
+  // What goes with it is still asked about.
+  await remove('loans', 'fee');
+  await expect(page.getByRole('alertdialog')).toBeVisible();
+  await page.keyboard.press('Escape');
 });
 
 test('two columns are joined by two clicks, and the foreign key is written at once', async ({

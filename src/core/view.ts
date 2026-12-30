@@ -2,7 +2,7 @@
 // Both sides import these types, so the API is checked at compile time.
 
 import { type Cardinality, cardinality } from './cardinality';
-import { lex } from './lexer';
+import { columnsIn } from './expression';
 import { lint } from './lint';
 import type {
   CheckDef,
@@ -15,7 +15,6 @@ import type {
   TableDef,
 } from './model';
 import { itemText } from './ops';
-import { unquoteIdent } from './sqltext';
 import type { ViewThread } from './threads';
 
 export interface ViewColumn {
@@ -143,6 +142,8 @@ export interface ServerState {
   };
   /** Set when the file cannot be read (deleted, moved). */
   missing: boolean;
+  /** The first line that is not UTF-8: the file is shown, but not written. Null: all of it is. */
+  notUtf8: number | null;
   /** Comments and suggested edits, closed ones too, oldest first. */
   threads: ViewThread[];
   /** In the answer to an edit of the file: its number, to take it back with. */
@@ -196,14 +197,8 @@ function foreignKey(src: string, t: TableDef, fk: ForeignKeyDef): ViewForeignKey
 }
 
 function check(src: string, t: TableDef, c: CheckDef): ViewCheck {
-  const byName = new Map(t.columns.map((col) => [col.name.toLowerCase(), col.name]));
-  const mentioned = new Set<string>();
-  if (c.column) mentioned.add(byName.get(c.column.toLowerCase()) ?? c.column);
-  for (const tok of lex(src, c.exprSpan.start, c.exprSpan.end)) {
-    if (tok.kind !== 'ident' && tok.kind !== 'qident') continue;
-    const name = byName.get(unquoteIdent(tok.text).toLowerCase());
-    if (name) mentioned.add(name);
-  }
+  const used = columnsIn(src, c.exprSpan);
+  if (c.column) used.add(c.column.toLowerCase());
   return {
     id: c.id,
     text: itemText(src, c),
@@ -213,7 +208,7 @@ function check(src: string, t: TableDef, c: CheckDef): ViewCheck {
     origin: c.origin,
     column: c.column,
     // In the order of the table, like the rows of the box.
-    columns: t.columns.map((col) => col.name).filter((n) => mentioned.has(n)),
+    columns: t.columns.map((col) => col.name).filter((n) => used.has(n.toLowerCase())),
   };
 }
 

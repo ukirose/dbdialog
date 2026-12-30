@@ -331,6 +331,341 @@ describe('edits come back to the original text when undone', () => {
   });
 });
 
+describe('renaming a column inside expressions', () => {
+  /** The expression of the column result, after `date`, `day` … of the table got another name. */
+  const renamed = (column: string, to: string, expr: string, type = 'INT'): string => {
+    const src = `CREATE TABLE t (${column} ${type}, c DATETIME, result INT AS (${expr}));\n`;
+    const name = table(src, 't').columns[0]?.name ?? '';
+    const out = applyOp(src, {
+      op: 'column.update',
+      table: 't',
+      column: name,
+      set: { name: to },
+    });
+    return table(out, 't').columns.find((c) => c.name === 'result')?.generated?.expr ?? '';
+  };
+
+  it.each([
+    // Types.
+    ['date', 'held_on', 'CAST(c AS DATE)', 'CAST(c AS DATE)'],
+    ['date', 'held_on', 'CONVERT(date, DATE)', 'CONVERT(held_on, DATE)'],
+    [
+      'date',
+      'held_on',
+      'CONVERT(IF(c > 1, date, c), DATE)',
+      'CONVERT(IF(c > 1, held_on, c), DATE)',
+    ],
+    ['date', 'held_on', "GET_FORMAT(DATE, 'USA')", "GET_FORMAT(DATE, 'USA')"],
+    [
+      'date',
+      'held_on',
+      "JSON_VALUE(c, '$.a' RETURNING DATE)",
+      "JSON_VALUE(c, '$.a' RETURNING DATE)",
+    ],
+    ['array', 'list', 'CAST(array AS UNSIGNED ARRAY)', 'CAST(list AS UNSIGNED ARRAY)'],
+    // Literals.
+    ['date', 'held_on', "date >= DATE '2026-01-01'", "held_on >= DATE '2026-01-01'"],
+    ['d', 'held_on', "d >= {d '2026-01-01'}", "held_on >= {d '2026-01-01'}"],
+    // Units.
+    ['day', 'dow', 'c + INTERVAL 1 DAY', 'c + INTERVAL 1 DAY'],
+    ['day', 'dow', 'c + INTERVAL day DAY', 'c + INTERVAL dow DAY'],
+    ['day', 'dow', 'c + INTERVAL (day) DAY', 'c + INTERVAL (dow) DAY'],
+    ['day', 'dow', 'c - INTERVAL -day DAY', 'c - INTERVAL -dow DAY'],
+    ['day', 'dow', 'EXTRACT(DAY FROM day)', 'EXTRACT(DAY FROM dow)'],
+    ['day', 'dow', 'TIMESTAMPDIFF(DAY, day, c)', 'TIMESTAMPDIFF(DAY, dow, c)'],
+    ['day', 'dow', 'TIMESTAMPADD(DAY, day, c)', 'TIMESTAMPADD(DAY, dow, c)'],
+    ['`interval`', 'n', 'c + INTERVAL `interval` DAY', 'c + INTERVAL `n` DAY'],
+    // The words of other clauses.
+    [
+      'end',
+      'until',
+      'CASE WHEN end > c THEN end ELSE NULL END',
+      'CASE WHEN until > c THEN until ELSE NULL END',
+    ],
+    ['unknown', 'x', 'unknown IS NOT UNKNOWN AND NOT unknown', 'x IS NOT UNKNOWN AND NOT x'],
+    ['member', 'x', 'member MEMBER OF (c)', 'x MEMBER OF (c)'],
+    ['escape', 'x', "escape LIKE 'a|%' ESCAPE '|'", "x LIKE 'a|%' ESCAPE '|'"],
+    ['sounds', 'x', 'c SOUNDS LIKE sounds', 'c SOUNDS LIKE x'],
+    ['utf8mb4', 'x', 'CONVERT(utf8mb4 USING utf8mb4)', 'CONVERT(x USING utf8mb4)'],
+    // Functions, and the words that a column follows.
+    ['year', 'yr', 'YEAR(c) = year', 'YEAR(c) = yr'],
+    ['a', 'x', 'TRIM(LEADING a FROM a)', 'TRIM(LEADING x FROM x)'],
+    ['a', 'x', 'c NOT BETWEEN a AND a', 'c NOT BETWEEN x AND x'],
+    // After a dot stands a column, even one spelled like a reserved word.
+    ['a', 'x', 't.a + db.t.a', 't.x + db.t.x'],
+    ['a', 'order', 't.a + a', 't.`order` + `order`'],
+    ['`order`', 'x', 't.order + `order`', 't.x + `x`'],
+    ['t', 'x', 't.c + t', 't.c + x'],
+  ])('%s to %s in %s', (column, to, before, after) => {
+    expect(renamed(column, to, before)).toBe(after);
+  });
+});
+
+it('deletes a table without cutting the comment of several lines above it', () => {
+  const kept = 'CREATE TABLE a (id INT);\n\n/* Tables of the shop.\n-- b: its goods */\n';
+  const src = `${kept}CREATE TABLE b (id INT);\n`;
+  expect(applyOp(src, { op: 'table.delete', table: 'b' })).toBe(kept);
+});
+
+describe('renaming the column that partitions a table', () => {
+  // A partition is often named like the column, and keeps its name.
+  it.each([
+    [
+      'PARTITION BY RANGE (y) (PARTITION y VALUES LESS THAN (2020))',
+      'PARTITION BY RANGE (yr) (PARTITION y VALUES LESS THAN (2020))',
+    ],
+    [
+      'PARTITION BY RANGE COLUMNS (d, y) (PARTITION y VALUES LESS THAN (MAXVALUE, 5))',
+      'PARTITION BY RANGE COLUMNS (d, yr) (PARTITION y VALUES LESS THAN (MAXVALUE, 5))',
+    ],
+    [
+      'PARTITION BY LIST (y % 4) (PARTITION y VALUES IN (0, 1), PARTITION z VALUES IN (2, 3))',
+      'PARTITION BY LIST (yr % 4) (PARTITION y VALUES IN (0, 1), PARTITION z VALUES IN (2, 3))',
+    ],
+    ['partition by linear hash (t.y) partitions 4', 'partition by linear hash (t.yr) partitions 4'],
+    [
+      'ENGINE=InnoDB PARTITION BY LINEAR KEY ALGORITHM=1 (d, y) PARTITIONS 4',
+      'ENGINE=InnoDB PARTITION BY LINEAR KEY ALGORITHM=1 (d, yr) PARTITIONS 4',
+    ],
+    [
+      'PARTITION BY RANGE (y) PARTITIONS 1 SUBPARTITION BY KEY (y) SUBPARTITIONS 2 (PARTITION y VALUES LESS THAN MAXVALUE)',
+      'PARTITION BY RANGE (yr) PARTITIONS 1 SUBPARTITION BY KEY (yr) SUBPARTITIONS 2 (PARTITION y VALUES LESS THAN MAXVALUE)',
+    ],
+    // As SHOW CREATE TABLE and mysqldump write it.
+    [
+      'ENGINE=InnoDB\n/*!50100 PARTITION BY RANGE (`y`)\n(PARTITION y VALUES LESS THAN (2020) ENGINE = InnoDB) */',
+      'ENGINE=InnoDB\n/*!50100 PARTITION BY RANGE (`yr`)\n(PARTITION y VALUES LESS THAN (2020) ENGINE = InnoDB) */',
+    ],
+    [
+      '/*!50100 PARTITION BY LINEAR KEY */ /*!50611 ALGORITHM = 1 */ /*!50100 (y)\nPARTITIONS 4 */',
+      '/*!50100 PARTITION BY LINEAR KEY */ /*!50611 ALGORITHM = 1 */ /*!50100 (yr)\nPARTITIONS 4 */',
+    ],
+  ])('%s', (before, after) => {
+    const sql = (column: string, tail: string) =>
+      `CREATE TABLE t (${column} INT, d DATE) ${tail};\n`;
+    expect(
+      applyOp(sql('y', before), {
+        op: 'column.update',
+        table: 't',
+        column: 'y',
+        set: { name: 'yr' },
+      }),
+    ).toBe(sql('yr', after));
+  });
+
+  it('leaves the PARTITION BY of a query alone', () => {
+    const src =
+      'CREATE TABLE t (y INT) AS SELECT a AS y, RANK() OVER (PARTITION BY y ORDER BY (y)) AS r FROM u;\n';
+    expect(
+      applyOp(src, { op: 'column.update', table: 't', column: 'y', set: { name: 'yr' } }),
+    ).toBe(src.replace('(y INT)', '(yr INT)'));
+  });
+});
+
+describe('deleting a definition keeps the comments about the others', () => {
+  // Each comment names the definitions it is about: k is a key, chk a CHECK.
+  const LAYOUTS: Record<string, string> = {
+    'a line for each': `
+  a INT, -- a: behind
+  -- b: above
+  b INT, -- b: behind
+  -- c: above
+  c INT -- c: behind
+`,
+    '")" behind the last': `
+  a INT, -- a: behind
+  -- b: above
+  b INT, -- b: behind
+  -- c: above
+  c INT`,
+    '")" behind the last, comments behind': `
+  a INT, # a: behind
+  b INT, # b: behind
+  c INT /* c: behind */`,
+    'the first behind "("': `a INT, -- a: behind
+  -- b: above
+  b INT, -- b: behind
+  -- c: above
+  c INT
+`,
+    'commas in front': `
+    a INT -- a: behind
+  -- b: above
+  , b INT -- b: behind
+  -- c: above
+  , c INT -- c: behind
+`,
+    'commas in front, the first behind "("': `a INT -- a: behind
+  -- b: above
+  ,b INT -- b: behind
+  -- c: above
+  ,c INT`,
+    'two on a line': `
+  a INT, b INT, -- a b: behind
+  -- c: above
+  c INT
+`,
+    'two on the last line': `
+  -- a: above
+  a INT, -- a: behind
+  b INT, c INT -- b c: behind
+`,
+    'two on a line, a comma in front of the next': `
+  a INT, b INT -- a b: behind
+  , c INT
+`,
+    'one line, comments in front': '/* a: */ a INT, /* b: */ b INT, /* c: */ c INT',
+    'one line, comments behind': 'a INT /* a: */, b INT /* b: */, c INT /* c: */',
+    'one line, comments on both sides':
+      '/* a: 1 */ a INT /* a: 2 */, /* b: 1 */ b INT /* b: 2 */, /* c: 1 */ c INT /* c: 2 */',
+    'comments of several lines': `
+  a INT, /* a: behind
+            -- a: more */
+  /* b: above
+  -- b: more */
+  b INT, /* b: behind
+  */
+  /* c: above
+  # c: more */ c INT`,
+    'blank lines': `
+  a INT, -- a: behind
+
+  -- a b c: of the table
+
+  -- b: above
+  b INT, -- b: behind
+
+  -- c: above
+  c INT`,
+    'a key and a CHECK': `
+  a INT, b INT, c INT, -- a b c: behind
+  -- k: above
+  KEY k (a), -- k: behind
+  -- chk: above
+  CONSTRAINT chk CHECK (b > 0)`,
+  };
+  const COMMENT = /--[^\r\n]*|#[^\r\n]*|\/\*[\s\S]*?\*\//g;
+  const about = (comment: string) => (/([a-z ]+):/.exec(comment)?.[1] ?? '').trim().split(' ');
+
+  const names = (sql: string) => {
+    const t = table(sql, 't');
+    return [
+      ...t.columns.map((c) => c.name),
+      ...t.keys.map(() => 'k'),
+      ...t.checks.map(() => 'chk'),
+    ];
+  };
+  const remove = (sql: string, name: string): string => {
+    const op: Op =
+      name === 'k'
+        ? { op: 'key.delete', table: 't', target: ref(sql, 't', 'keys', 0) }
+        : name === 'chk'
+          ? { op: 'check.delete', table: 't', target: ref(sql, 't', 'checks', 0) }
+          : { op: 'column.delete', table: 't', column: name, cascade: true };
+    return applyOp(sql, op);
+  };
+
+  const cases = Object.entries(LAYOUTS).flatMap(([layout, body]) =>
+    (['\n', '\r\n'] as const).flatMap((nl) => {
+      const sql = `CREATE TABLE t (${body});\n`.replaceAll('\n', nl);
+      return names(sql)
+        .filter((name) => !layout.startsWith('a key') || name === 'k' || name === 'chk')
+        .map((name) => [layout, name, nl === '\n' ? 'LF' : 'CRLF', sql] as const);
+    }),
+  );
+  it.each(cases)('%s: without %s (%s)', (_layout, name, _nl, sql) => {
+    const out = remove(sql, name);
+    const kept = out.match(COMMENT) ?? [];
+    const others = (sql.match(COMMENT) ?? []).filter((c) => about(c).some((x) => x !== name));
+    expect(kept.filter((c) => others.includes(c))).toEqual(others);
+    expect(names(out)).toEqual(names(sql).filter((x) => x !== name));
+    expect(parseSchema(out).diagnostics).toEqual([]);
+  });
+
+  it.each([
+    [
+      'the last, with ")" on its line',
+      'b',
+      '(\n  id INT PRIMARY KEY, -- the identifier\n  b INT);\n',
+      '(\n  id INT PRIMARY KEY -- the identifier\n);\n',
+    ],
+    [
+      'the first, behind "("',
+      'b',
+      '(b INT, -- about b\n  -- the identifier\n  id INT);\n',
+      '(\n  -- the identifier\n  id INT);\n',
+    ],
+    [
+      'the second on a line',
+      'b',
+      '(\n  a INT, b INT, -- both\n  -- the identifier\n  id INT\n);\n',
+      '(\n  a INT, -- both\n  -- the identifier\n  id INT\n);\n',
+    ],
+    [
+      'one with its comma in front',
+      'b',
+      '(\r\n    a INT -- about a\r\n  -- about b\r\n  , b INT -- b too\r\n  -- the identifier\r\n  , id INT\r\n);\r\n',
+      '(\r\n    a INT -- about a\r\n  -- the identifier\r\n  , id INT\r\n);\r\n',
+    ],
+    [
+      'the first of those with a comma in front',
+      'b',
+      '(\n    b INT -- about b\n  -- the identifier\n  , id INT\n);\n',
+      '(\n  -- the identifier\n    id INT\n);\n',
+    ],
+    // What MySQL runs in a versioned comment belongs to the column, never to the one before it.
+    ['one with a versioned comment', 'b', '(a INT, b INT /*!80023 INVISIBLE */);\n', '(a INT);\n'],
+    [
+      'one with a versioned comment on the next line',
+      'b',
+      '(\n  b INT\n    /*!80023 INVISIBLE */, -- about b\n  id INT\n);\n',
+      '(\n  id INT\n);\n',
+    ],
+    [
+      'the one behind a versioned comment, with commas in front',
+      'b',
+      '(\n  a INT\n  /*!80023 INVISIBLE */\n  -- about b\n  , b INT\n  , id INT\n);\n',
+      '(\n  a INT\n  /*!80023 INVISIBLE */\n  , id INT\n);\n',
+    ],
+  ])('%s', (_what, column, before, after) => {
+    expect(applyOp(`CREATE TABLE t ${before}`, { op: 'column.delete', table: 't', column })).toBe(
+      `CREATE TABLE t ${after}`,
+    );
+  });
+});
+
+describe('a versioned comment that holds a definition of its own', () => {
+  const FRONT = '/*!80016 , CONSTRAINT z CHECK (a > 0) */';
+  const BACK = '/*!80016 CONSTRAINT z CHECK (a > 0), */';
+  const without = (column: string, sql: string) =>
+    applyOp(sql, { op: 'column.delete', table: 't', column });
+
+  it.each([
+    [`(\n  a INT,\n  b INT\n  ${FRONT}\n);`, `(\n  a INT\n  ${FRONT}\n);`],
+    [`(a INT, b INT ${FRONT}, c INT);`, `(a INT ${FRONT}, c INT);`],
+    [
+      `(\n  a INT, -- about a\n  b INT ${FRONT},\n  c INT\n);`,
+      `(\n  a INT -- about a\n   ${FRONT},\n  c INT\n);`,
+    ],
+    [
+      `(\n  a INT\n  , b INT\n  ${FRONT}\n  , c INT\n);`,
+      `(\n  a INT\n  \n  ${FRONT}\n  , c INT\n);`,
+    ],
+    [`(\n  a INT,\n  ${BACK}\n  b INT,\n  c INT\n);`, `(\n  a INT,\n  ${BACK}\n  \n  c INT\n);`],
+    [
+      `(\n  a INT,\n  b INT /*!80023 INVISIBLE */\n  ${FRONT}\n  /*!80016 NOT ENFORCED */\n);`,
+      `(\n  a INT\n  ${FRONT}\n  /*!80016 NOT ENFORCED */\n);`,
+    ],
+    [`(b INT, ${BACK} a INT);`, `( ${BACK} a INT);`],
+  ])('stays when the column beside it goes: %s', (before, after) => {
+    expect(without('b', `CREATE TABLE t ${before}\n`)).toBe(`CREATE TABLE t ${after}\n`);
+  });
+
+  it.each([`(b INT ${FRONT}, a INT);`, `(a INT, ${BACK} b INT);`])('is not broken: %s', (sql) => {
+    expect(() => without('b', `CREATE TABLE t ${sql}\n`)).toThrow(OpError);
+  });
+});
+
 describe('converting what MySQL 8.0 would ignore', () => {
   it('turns an inline REFERENCES into a table-level FOREIGN KEY with the same clause', () => {
     const src =
@@ -477,6 +812,39 @@ describe('refusals', () => {
     expect(
       code(() => applyOp(src, { op: 'column.delete', table: 'sellers', column: 'deleted_at' })),
     ).toBe('referenced');
+  });
+
+  describe('of deleting a column that the table is made with, cascade or not', () => {
+    it.each([
+      ['a INT, b INT DEFAULT (a + 1), c INT DEFAULT (-a)', '', 'default', 'b, c'],
+      ['a INT, b INT AS (a + 1), c INT AS (t.a) STORED', '', 'generated', 'b, c'],
+      ['a INT, b INT', ' PARTITION BY HASH (a) PARTITIONS 2', 'partition', 't'],
+      ['a INT, b INT', '\n/*!50100 PARTITION BY KEY (b,a)\nPARTITIONS 2 */', 'partition', 't'],
+      // Without columns it takes the primary key.
+      ['a INT PRIMARY KEY, b INT', ' PARTITION BY KEY () PARTITIONS 2', 'partition', 't'],
+      ['a INT, b INT, PRIMARY KEY (b, a)', ' PARTITION BY KEY () PARTITIONS 2', 'partition', 't'],
+    ])('%s%s', (columns, tail, use, by) => {
+      const sql = `CREATE TABLE t (${columns}, d INT)${tail};\n`;
+      for (const cascade of [false, true]) {
+        const params = (() => {
+          try {
+            return applyOp(sql, { op: 'column.delete', table: 't', column: 'a', cascade });
+          } catch (e) {
+            return e instanceof OpError && e.code === 'referenced' ? e.params : e;
+          }
+        })();
+        // No `count`: the page offers to go on only where cascade can.
+        expect(params).toEqual({ table: 't', column: 'a', use, by });
+      }
+    });
+
+    it('takes a word spelled like the column for what it is', () => {
+      const sql =
+        'CREATE TABLE t (day INT, c DATE, d DATE DEFAULT (c + INTERVAL 1 DAY)) PARTITION BY RANGE (YEAR(c)) (PARTITION day VALUES LESS THAN MAXVALUE);\n';
+      expect(applyOp(sql, { op: 'column.delete', table: 't', column: 'day' })).toBe(
+        sql.replace('day INT, ', ''),
+      );
+    });
   });
 
   it('rejects SQL fragments that would leak out of their clause', () => {

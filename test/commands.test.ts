@@ -1,4 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, describe, expect, it } from 'vitest';
 import { lintCommand, mermaidCommand } from '../src/server/commands';
 import { fixture } from './helpers';
 
@@ -53,4 +57,33 @@ describe('dbdialog mermaid', () => {
     expect(out).not.toMatch(/other .* "my table"/);
     expect(out).toContain('"my table" {');
   });
+});
+
+describe('a file that is not UTF-8', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'dbdialog-commands-'));
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+  // 表 in Shift_JIS: its second byte is a backslash.
+  const shiftJis = "CREATE TABLE t (\n  id INT PRIMARY KEY COMMENT '\x95\x5c'\n);\n";
+  writeFileSync(join(dir, 'sjis.sql'), shiftJis, 'latin1');
+  // As PowerShell's ">" writes it.
+  writeFileSync(join(dir, 'utf16.sql'), '\ufeffCREATE TABLE t (id INT);\n', 'utf16le');
+
+  for (const command of ['lint', 'mermaid', 'snapshot'])
+    for (const [name, line] of [
+      ['sjis.sql', 2],
+      ['utf16.sql', 1],
+    ] as const)
+      it(`is refused by dbdialog ${command}: ${name}`, () => {
+        const r = spawnSync(
+          process.execPath,
+          ['--import', 'tsx', 'src/server/cli.ts', command, join(dir, name)],
+          { encoding: 'utf8' },
+        );
+        expect(r.stderr).toMatch(
+          new RegExp(`^dbdialog: .*${name} is not UTF-8 \\(line ${line}\\)`),
+        );
+        expect(r.stdout).toBe('');
+        expect(r.status).toBe(1);
+        expect(readdirSync(dir).sort()).toEqual(['sjis.sql', 'utf16.sql']);
+      });
 });

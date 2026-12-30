@@ -3,30 +3,11 @@
 // 8.0.46, and scripts/verify-mysql.ts runs the cases again (test/fixtures/
 // refused-cases.ts).
 
-import { isTrivia, lex } from './lexer';
-import type {
-  CheckDef,
-  ColumnDef,
-  Diagnostic,
-  ForeignKeyDef,
-  KeyDef,
-  Schema,
-  Span,
-  TableDef,
-} from './model';
-import { unquoteIdent } from './sqltext';
+import { columnsIn } from './expression';
+import type { ColumnDef, Diagnostic, ForeignKeyDef, KeyDef, Schema, Span, TableDef } from './model';
 import { isType, typeInfo } from './types';
 
 const lower = (s: string) => s.toLowerCase();
-
-/** Columns of `t` that a CHECK mentions, lower-cased. */
-function mentions(schema: Schema, c: CheckDef): Set<string> {
-  const names = new Set<string>();
-  for (const tok of lex(schema.source, c.exprSpan.start, c.exprSpan.end))
-    if (!isTrivia(tok) && (tok.kind === 'ident' || tok.kind === 'qident'))
-      names.add(lower(unquoteIdent(tok.text)));
-  return names;
-}
 
 /** The engine written in the table options; InnoDB unless one is. */
 function engine(schema: Schema, t: TableDef): string {
@@ -129,7 +110,10 @@ export function actionRules(schema: Schema, t: TableDef, fk: ForeignKeyDef): Dia
         ? `ON UPDATE ${onUpdate}`
         : null;
   const checked =
-    action && parts.find((c) => t.checks.some((x) => mentions(schema, x).has(lower(c.name))));
+    action &&
+    parts.find((c) =>
+      t.checks.some((x) => columnsIn(schema.source, x.exprSpan).has(lower(c.name))),
+    );
   if (checked) push('fk-action-check', { column: checked.name, action }, fk.span);
   return out;
 }
