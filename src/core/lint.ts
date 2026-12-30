@@ -1,7 +1,7 @@
 // Warnings about things MySQL 8.0 accepts but that are probably not what the
 // author meant, references that point nowhere, and signs of SQL antipatterns.
 
-import { isTrivia, lex } from './lexer';
+import { columnsIn } from './expression';
 import type { ColumnDef, Diagnostic, ForeignKeyDef, Schema, TableDef } from './model';
 import {
   approximateMoney,
@@ -10,7 +10,6 @@ import {
   numberedColumns,
   sharedColumns,
 } from './smells';
-import { unquoteIdent } from './sqltext';
 import { actionRules, nameRules, tableRules } from './tableRules';
 import { fkMismatch } from './types';
 
@@ -281,19 +280,6 @@ function fkTargetIndex(t: TableDef, fk: ForeignKeyDef, parent: TableDef): Diagno
 const findColumn = (t: TableDef, name: string | null): ColumnDef | undefined =>
   name === null ? undefined : t.columns.find((c) => lower(c.name) === lower(name));
 
-/** Whether a generated column's expression uses `column`. */
-function usesColumn(schema: Schema, generated: ColumnDef, column: string): boolean {
-  const g = generated.generated;
-  if (!g) return false;
-  const toks = lex(schema.source, g.exprSpan.start, g.exprSpan.end).filter((x) => !isTrivia(x));
-  return toks.some(
-    (x, i) =>
-      (x.kind === 'ident' || x.kind === 'qident') &&
-      lower(unquoteIdent(x.text)) === lower(column) &&
-      toks[i + 1]?.text !== '(',
-  );
-}
-
 /**
  * MySQL's own limits on the columns of a foreign key, each one checked
  * against MySQL 8.0.46 (scripts/verify-mysql.ts runs the same cases).
@@ -342,7 +328,10 @@ function fkColumnRules(
     }
     // Error 1215: a column that a STORED generated column is computed from cannot cascade either.
     const user = t.columns.find(
-      (g) => g !== col && g.generated?.storage === 'STORED' && usesColumn(schema, g, col.name),
+      (g) =>
+        g !== col &&
+        g.generated?.storage === 'STORED' &&
+        columnsIn(schema.source, g.generated.exprSpan).has(lower(col.name)),
     );
     const cascading = [
       onDelete && onDelete !== 'RESTRICT' && onDelete !== 'NO ACTION'

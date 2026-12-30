@@ -17,6 +17,7 @@ import {
   type TextEdit,
   typeColumn,
 } from './edit';
+import { columnsIn, columnTokens } from './expression';
 import { isTrivia, lex, type Token } from './lexer';
 import type {
   CheckDef,
@@ -381,23 +382,13 @@ class Ctx {
 
   /** Renames the uses of a column inside an expression (CHECK, AS (…), DEFAULT (…)). */
   renameInExpr(e: Edits, s: Span, from: string, to: string): void {
-    const toks = this.tokens(s);
-    toks.forEach((tok, i) => {
-      if (tok.kind !== 'ident' && tok.kind !== 'qident') return;
-      if (!sameName(unquoteIdent(tok.text), from)) return;
-      const prev = toks[i - 1];
-      const next = toks[i + 1];
-      if (next?.text === '(' || next?.text === '.' || prev?.text === '.') return;
-      e.replace(tok, this.name(to, { quoted: tok.kind === 'qident' }));
-    });
+    for (const tok of columnTokens(this.src, s)) {
+      if (sameName(unquoteIdent(tok.text), from))
+        e.replace(tok, this.name(to, { quoted: tok.kind === 'qident' }));
+    }
   }
   mentions(s: Span, column: string): boolean {
-    return this.tokens(s).some(
-      (tok, i, all) =>
-        (tok.kind === 'ident' || tok.kind === 'qident') &&
-        sameName(unquoteIdent(tok.text), column) &&
-        all[i + 1]?.text !== '(',
-    );
+    return columnsIn(this.src, s).has(column.toLowerCase());
   }
 
   // ---- operations ----
