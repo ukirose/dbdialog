@@ -401,6 +401,61 @@ describe('renaming a column inside expressions', () => {
   });
 });
 
+describe('renaming the column that partitions a table', () => {
+  // A partition is often named like the column, and keeps its name.
+  it.each([
+    [
+      'PARTITION BY RANGE (y) (PARTITION y VALUES LESS THAN (2020))',
+      'PARTITION BY RANGE (yr) (PARTITION y VALUES LESS THAN (2020))',
+    ],
+    [
+      'PARTITION BY RANGE COLUMNS (d, y) (PARTITION y VALUES LESS THAN (MAXVALUE, 5))',
+      'PARTITION BY RANGE COLUMNS (d, yr) (PARTITION y VALUES LESS THAN (MAXVALUE, 5))',
+    ],
+    [
+      'PARTITION BY LIST (y % 4) (PARTITION y VALUES IN (0, 1), PARTITION z VALUES IN (2, 3))',
+      'PARTITION BY LIST (yr % 4) (PARTITION y VALUES IN (0, 1), PARTITION z VALUES IN (2, 3))',
+    ],
+    ['partition by linear hash (t.y) partitions 4', 'partition by linear hash (t.yr) partitions 4'],
+    [
+      'ENGINE=InnoDB PARTITION BY LINEAR KEY ALGORITHM=1 (d, y) PARTITIONS 4',
+      'ENGINE=InnoDB PARTITION BY LINEAR KEY ALGORITHM=1 (d, yr) PARTITIONS 4',
+    ],
+    [
+      'PARTITION BY RANGE (y) PARTITIONS 1 SUBPARTITION BY KEY (y) SUBPARTITIONS 2 (PARTITION y VALUES LESS THAN MAXVALUE)',
+      'PARTITION BY RANGE (yr) PARTITIONS 1 SUBPARTITION BY KEY (yr) SUBPARTITIONS 2 (PARTITION y VALUES LESS THAN MAXVALUE)',
+    ],
+    // As SHOW CREATE TABLE and mysqldump write it.
+    [
+      'ENGINE=InnoDB\n/*!50100 PARTITION BY RANGE (`y`)\n(PARTITION y VALUES LESS THAN (2020) ENGINE = InnoDB) */',
+      'ENGINE=InnoDB\n/*!50100 PARTITION BY RANGE (`yr`)\n(PARTITION y VALUES LESS THAN (2020) ENGINE = InnoDB) */',
+    ],
+    [
+      '/*!50100 PARTITION BY LINEAR KEY */ /*!50611 ALGORITHM = 1 */ /*!50100 (y)\nPARTITIONS 4 */',
+      '/*!50100 PARTITION BY LINEAR KEY */ /*!50611 ALGORITHM = 1 */ /*!50100 (yr)\nPARTITIONS 4 */',
+    ],
+  ])('%s', (before, after) => {
+    const sql = (column: string, tail: string) =>
+      `CREATE TABLE t (${column} INT, d DATE) ${tail};\n`;
+    expect(
+      applyOp(sql('y', before), {
+        op: 'column.update',
+        table: 't',
+        column: 'y',
+        set: { name: 'yr' },
+      }),
+    ).toBe(sql('yr', after));
+  });
+
+  it('leaves the PARTITION BY of a query alone', () => {
+    const src =
+      'CREATE TABLE t (y INT) AS SELECT a AS y, RANK() OVER (PARTITION BY y ORDER BY (y)) AS r FROM u;\n';
+    expect(
+      applyOp(src, { op: 'column.update', table: 't', column: 'y', set: { name: 'yr' } }),
+    ).toBe(src.replace('(y INT)', '(yr INT)'));
+  });
+});
+
 describe('converting what MySQL 8.0 would ignore', () => {
   it('turns an inline REFERENCES into a table-level FOREIGN KEY with the same clause', () => {
     const src =

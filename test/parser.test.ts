@@ -204,4 +204,15 @@ describe('parseSchema on edge-cases.sql', () => {
     const t = table(src, 'parts');
     expect(t.tail && src.slice(t.tail.start, t.tail.end)).toMatch(/^PARTITION BY RANGE/);
   });
+
+  it.each([
+    'PARTITION BY',
+    'PARTITION BY HASH',
+    'PARTITION BY HASH (a',
+    '/*!50100 PARTITION BY (a */',
+  ])('draws a table whose partitions it cannot read: %s', (tail) => {
+    const { tables, diagnostics } = parseSchema(`CREATE TABLE t (a INT) ${tail};`);
+    expect(tables[0]?.columns.map((c) => c.name)).toEqual(['a']);
+    expect(diagnostics).toEqual([]);
+  });
 });
