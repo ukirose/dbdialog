@@ -316,11 +316,9 @@ class Ctx {
     // MySQL runs a versioned comment: /*!80023 INVISIBLE */ is a part of the column before it.
     const partEnd = (toks: Token[], comma: number) =>
       toks.findLast((x) => x.kind === 'exec_comment' && x.start < comma)?.end;
+    const held = behind.findIndex(holds); // What follows it belongs to that definition.
     const end =
-      partEnd(
-        behind.filter((x) => !holds(x)),
-        after ?? t.close,
-      ) ?? def.span.end;
+      partEnd(held < 0 ? behind : behind.slice(0, held), after ?? t.close) ?? def.span.end;
 
     const heldBehind = behind.some((x) => holds(x) && x.start < (after ?? t.close));
     const heldAhead =
