@@ -52,6 +52,7 @@ const STATUS: Record<OpError['code'], number> = {
   invalid: 422,
   referenced: 422,
   exists: 422,
+  'not-utf8': 422,
   impossible: 422,
 };
 

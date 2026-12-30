@@ -2,7 +2,7 @@
 // box positions. Edits are applied one at a time to the latest text on disk.
 // It also keeps what the user selected on the diagram, for `dbdialog hook`.
 
-import { readFileSync, writeFileSync } from 'node:fs';
+import { writeFileSync } from 'node:fs';
 import {
   type Author,
   applyPossible,
@@ -29,6 +29,7 @@ import {
 } from '../core/index';
 import { mergeLines } from '../core/linediff';
 import { type LayoutInput, LayoutStore } from './layout';
+import { readSchema, type SchemaText, wholeText } from './schemaText';
 import { ThreadStore } from './threads';
 
 export type State = ServerState;
@@ -69,6 +70,7 @@ export class SchemaFile {
   private schema: Schema;
   private view: ViewSchema;
   private missing = false;
+  private notUtf8: number | null = null;
   private readonly listeners = new Set<Listener>();
   readonly layout: LayoutStore;
   private selection: { sel: Selection; seq: number; at: number } | null = null;
@@ -117,6 +119,7 @@ export class SchemaFile {
       schema: this.view,
       layout: this.layout.get(),
       missing: this.missing,
+      notUtf8: this.notUtf8,
       threads: this.threads.all().map((t) => this.viewOf(t)),
       ui: this.ui,
     };
@@ -286,21 +289,24 @@ export class SchemaFile {
     for (const fn of this.listeners) fn(s);
   }
 
-  private read(): string | null {
+  private read(): SchemaText | null {
     try {
-      return readFileSync(this.path, 'utf8');
+      return readSchema(this.path);
     } catch {
       return null;
     }
   }
 
-  private setText(text: string): void {
+  private setText({ text, notUtf8 }: SchemaText): void {
     const before = this.view.tables.map((t) => t.name);
     this.text = text;
+    this.notUtf8 = notUtf8;
     this.version++;
     this.schema = parseSchema(text);
     this.view = toView(this.schema, this.displayName, this.version);
     const after = this.view.tables.map((t) => t.name);
+    // A name that cannot be read is no new name.
+    if (notUtf8 !== null) return;
     // A table renamed in the file (by an agent or an editor) keeps its box position and comments.
     const gone = before.filter((n) => !after.includes(n));
     const added = after.filter((n) => !before.includes(n));
@@ -313,16 +319,17 @@ export class SchemaFile {
 
   /** Re-reads the file; returns true when something changed. */
   reload(): boolean {
-    const text = this.read();
-    if (text === null) {
+    const now = this.read();
+    if (now === null) {
       if (this.missing) return false;
       this.missing = true;
       this.emit();
       return true;
     }
-    if (!this.missing && text === this.text && this.version > 0) return false;
+    const same = now.text === this.text && now.notUtf8 === this.notUtf8;
+    if (!this.missing && same && this.version > 0) return false;
     this.missing = false;
-    this.setText(text);
+    this.setText(now);
     this.emit();
     return true;
   }
@@ -334,11 +341,11 @@ export class SchemaFile {
     return { ...this.state(), edit };
   }
 
-  /** The file as it is on disk now. */
+  /** The file as it is on disk now, to be edited: refused when it is not UTF-8. */
   private current(): string {
-    const text = this.read();
-    if (text === null) throw new OpError('not-found', 'the schema file is missing');
-    return text;
+    const now = this.read();
+    if (now === null) throw new OpError('not-found', 'the schema file is missing');
+    return wholeText(now, this.displayName);
   }
 
   /** Writes edits to the file; the number to take them back with, if they changed it. */
@@ -359,7 +366,7 @@ export class SchemaFile {
     this.threads.follow(renames);
     if (next !== this.text || this.missing) {
       this.missing = false;
-      this.setText(next);
+      this.setText({ text: next, notUtf8: null });
     }
   }
 
@@ -369,10 +376,11 @@ export class SchemaFile {
     notation?: Notation,
   ): State {
     const names = this.view.tables.map((t) => t.name);
-    const hasErrors = this.view.diagnostics.some(
-      (d) => d.severity === 'error' && d.code === 'parse-error',
-    );
-    this.layout.update(tables, hasErrors ? null : names, routes, notation);
+    // Tables that cannot be read, or whose names cannot, keep their places.
+    const unread =
+      this.notUtf8 !== null ||
+      this.view.diagnostics.some((d) => d.severity === 'error' && d.code === 'parse-error');
+    this.layout.update(tables, unread ? null : names, routes, notation);
     this.emit();
     return this.state();
   }

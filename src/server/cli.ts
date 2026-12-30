@@ -7,7 +7,7 @@
 // what is selected there.
 
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { tmpdir } from 'node:os';
 import { basename, dirname, extname, join, relative, resolve } from 'node:path';
@@ -19,6 +19,7 @@ import { commentsCommand } from './comments';
 import { hookContext } from './hook';
 import { createApp, listen, readTree, TYPES } from './http';
 import { announce } from './registry';
+import { readSchema, wholeText } from './schemaText';
 import { findChrome, snapshot } from './snapshot';
 import { SchemaFile } from './state';
 import { watchFile } from './watch';
@@ -116,9 +117,7 @@ async function main(): Promise<void> {
   }
   if (command === 'lint' || command === 'mermaid') {
     if (!target) throw new Error(`usage: dbdialog ${command} <schema.sql>`);
-    const path = resolve(target);
-    if (!existsSync(path)) throw new Error(`${target} does not exist`);
-    const src = readFileSync(path, 'utf8');
+    const src = textOf(target);
     const result = command === 'lint' ? lintCommand(target, src, values.json) : mermaidCommand(src);
     process.stdout.write(result.output);
     process.exit(result.exitCode);
@@ -187,6 +186,13 @@ async function main(): Promise<void> {
   process.on('SIGTERM', stop);
 }
 
+/** The text of a file that a command reads; throws when it is missing or not UTF-8. */
+function textOf(target: string): string {
+  const path = resolve(target);
+  if (!existsSync(path)) throw new Error(`${target} does not exist`);
+  return wholeText(readSchema(path), target);
+}
+
 /**
  * The agent view of the file, as a PNG. The page and the state of the file
  * are handed to Chrome from here: no server, no port, nothing announced, and
@@ -204,7 +210,7 @@ async function snapshotCommand(
   },
 ): Promise<void> {
   const path = resolve(target);
-  if (!existsSync(path)) throw new Error(`${target} does not exist`);
+  textOf(target); // Refuses what would come out garbled.
   const [width, height, scale] = [Number(o.width), Number(o.height), Number(o.scale)];
   if (![width, height, scale].every((n) => Number.isFinite(n) && n > 0)) {
     throw new Error('--width, --height and --scale must be positive numbers');

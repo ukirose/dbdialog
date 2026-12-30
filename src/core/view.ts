@@ -142,6 +142,8 @@ export interface ServerState {
   };
   /** Set when the file cannot be read (deleted, moved). */
   missing: boolean;
+  /** The first line that is not UTF-8: the file is shown, but not written. Null: all of it is. */
+  notUtf8: number | null;
   /** Comments and suggested edits, closed ones too, oldest first. */
   threads: ViewThread[];
   /** In the answer to an edit of the file: its number, to take it back with. */

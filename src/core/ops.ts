@@ -101,6 +101,8 @@ export type OpErrorCode =
   | 'invalid'
   | 'referenced'
   | 'exists'
+  /** The file is not UTF-8, so writing it back would destroy text; `params.line` is where. */
+  | 'not-utf8'
   /** MySQL would refuse the result (refusals.ts); `params.why` is the code of the problem. */
   | 'impossible';
 
