@@ -604,6 +604,36 @@ describe('refusals', () => {
     ).toBe('referenced');
   });
 
+  describe('of deleting a column that the table is made with, cascade or not', () => {
+    it.each([
+      ['a INT, b INT DEFAULT (a + 1), c INT DEFAULT (-a)', '', 'default', 'b, c'],
+      ['a INT, b INT AS (a + 1), c INT AS (t.a) STORED', '', 'generated', 'b, c'],
+      ['a INT, b INT', ' PARTITION BY HASH (a) PARTITIONS 2', 'partition', 't'],
+      ['a INT, b INT', '\n/*!50100 PARTITION BY KEY (b,a)\nPARTITIONS 2 */', 'partition', 't'],
+    ])('%s%s', (columns, tail, use, by) => {
+      const sql = `CREATE TABLE t (${columns}, d INT)${tail};\n`;
+      for (const cascade of [false, true]) {
+        const params = (() => {
+          try {
+            return applyOp(sql, { op: 'column.delete', table: 't', column: 'a', cascade });
+          } catch (e) {
+            return e instanceof OpError && e.code === 'referenced' ? e.params : e;
+          }
+        })();
+        // No `count`: the page offers to go on only where cascade can.
+        expect(params).toEqual({ table: 't', column: 'a', use, by });
+      }
+    });
+
+    it('takes a word spelled like the column for what it is', () => {
+      const sql =
+        'CREATE TABLE t (day INT, c DATE, d DATE DEFAULT (c + INTERVAL 1 DAY)) PARTITION BY RANGE (YEAR(c)) (PARTITION day VALUES LESS THAN MAXVALUE);\n';
+      expect(applyOp(sql, { op: 'column.delete', table: 't', column: 'day' })).toBe(
+        sql.replace('day INT, ', ''),
+      );
+    });
+  });
+
   it('rejects SQL fragments that would leak out of their clause', () => {
     expect(
       code(() =>
