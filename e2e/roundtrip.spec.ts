@@ -145,6 +145,31 @@ test('an edit made to the file shows up in the diagram without a reload', async 
   await expect(node(page, 'tenants')).toContainText('created_at');
 });
 
+test('a late answer to an edit does not hide what the file got meanwhile', async ({ page }) => {
+  let answer = () => {};
+  const held = new Promise<void>((done) => {
+    answer = done;
+  });
+  await page.route('**/api/ops', async (route) => {
+    const response = await route.fetch();
+    await held;
+    await route.fulfill({ response });
+  });
+  await rowOf(page, 'loans', 'fee').locator('.cell-type').dblclick();
+  await page.locator('.cell-input').fill('DECIMAL(9,2)');
+  await page.keyboard.press('Enter');
+  await expect.poll(read).toContain('DECIMAL(9,2)');
+  writeFileSync(file, `${read()}CREATE TABLE extra (id INT);\n`);
+  await expect(node(page, 'extra')).toBeVisible();
+  const answered = page.waitForResponse('**/api/ops');
+  answer();
+  await answered;
+  // The edit can be undone once its answer is there.
+  const bar = page.getByRole('toolbar', { name: 'View' });
+  await expect(bar.getByRole('button', { name: 'Undo' })).toBeEnabled();
+  await expect(node(page, 'extra')).toBeVisible();
+});
+
 test('a file that is not UTF-8 shows, and keeps its bytes until it is saved as UTF-8', async ({
   page,
 }) => {
