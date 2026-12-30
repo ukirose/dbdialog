@@ -250,7 +250,8 @@ curl -X POST http://127.0.0.1:4321/api/ops -H 'Content-Type: application/json' -
 
 - Only `CREATE TABLE` is drawn. `ALTER TABLE` and `CREATE INDEX` are kept in the file and listed in the overview, not drawn.
 - One schema file per server.
-- Renaming a column updates its uses in keys, foreign keys (in every table) and in `CHECK`, generated and `DEFAULT` expressions of its table; it does not look into triggers or views.
+- `schema.sql` must be UTF-8. For other encodings, such as Shift_JIS or UTF-16, DBdialog shows the diagram but leaves every byte of the file unchanged. Saving edits could destroy characters. A banner explains why editing is disabled and gives the number of the first line with invalid UTF-8. Save the file as UTF-8 to edit it without restarting DBdialog. `dbdialog lint`, `dbdialog mermaid`, and `dbdialog snapshot` reject files that aren't UTF-8.
+- Renaming a column updates its uses in keys, foreign keys (in every table) and in `CHECK`, generated and `DEFAULT` expressions and the `PARTITION BY` clause of its table. It does not look into triggers or views.
 - Double quotes are read as strings (MySQL's default `sql_mode`; `ANSI_QUOTES` is not supported).
 
 ## Development
@@ -273,8 +274,8 @@ With Claude Code, lint, types and unit tests run by themselves: when Claude is a
 ### Testing
 
 - `test/ops.test.ts` checks that edits change nothing but their target: whole-file comparisons for common edits, a dozen edit/undo pairs that must restore the original byte for byte, and a session of edits after which every untouched `CREATE TABLE` is identical.
-- `test/fixtures/fk-cases.ts` holds 27 foreign keys with the error MySQL 8.0.46 gives for each (or none). The unit tests check DBdialog's reports against it; `npm run verify:mysql` replays every case in a real MySQL.
-- `npm run verify:mysql` also runs three fixtures (a library, a marketplace, and one in Japanese), before and after a series of diagram edits, in `mysql:8.0`, then compares MySQL's catalog with DBdialog's model: every comment (Japanese included), the number of `CHECK` constraints, generated column storage, and each foreign key's columns and `ON DELETE` rule. It also confirms that MySQL 8.0 really ignores an inline `REFERENCES`.
+- `test/fixtures/fk-cases.ts` holds 28 foreign keys with the error MySQL 8.0.46 gives for each (or none). The unit tests check DBdialog's reports against it; `npm run verify:mysql` replays every case in a real MySQL.
+- `npm run verify:mysql` also runs four fixtures (a library, a marketplace, one in Japanese, and one with columns named like SQL keywords), before and after a series of diagram edits, in `mysql:8.0`, then compares MySQL's catalog with DBdialog's model: every comment (Japanese included), the number of `CHECK` constraints, generated column storage, and each foreign key's columns and `ON DELETE` rule. It also confirms that MySQL 8.0 really ignores an inline `REFERENCES`.
 
 ## License
 

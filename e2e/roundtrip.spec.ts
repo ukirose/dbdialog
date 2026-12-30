@@ -161,7 +161,7 @@ test('a file that is not UTF-8 shows, and keeps its bytes until it is saved as U
   // 注文 in Shift_JIS, on a line of its own at the end.
   const shiftJis = Buffer.from(`${edited}-- \x92\x8d\x95\xb6\n`, 'latin1');
   writeFileSync(file, shiftJis);
-  const reason = `is not UTF-8 (line ${edited.split('\n').length}), so it cannot be edited here.`;
+  const reason = `is not UTF-8. The first error is on line ${edited.split('\n').length}.`;
   const banner = page.locator('.banner');
   await expect(banner).toContainText(reason);
   await expect(page.locator('.react-flow__node')).toHaveCount(7);
@@ -191,7 +191,7 @@ test('a column that a generated column uses is not deleted, and the reason is th
   };
   await remove('member_codes', 'deleted_at');
   await expect(page.getByRole('alert')).toContainText(
-    '"deleted_at" cannot be deleted: a generated column uses it (alive).',
+    `Can't delete "deleted_at". It's used in generated column expressions for alive.`,
   );
   await expect(page.getByRole('alertdialog')).toHaveCount(0);
   expect(read()).toBe(original);

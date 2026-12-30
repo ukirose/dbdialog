@@ -280,14 +280,14 @@ export const en = {
   'error.referenced': (p) => `Still used by other constraints: ${p.message}`,
   'error.column-used': (p) => {
     const why: Record<string, string> = {
-      generated: `a generated column uses it (${p.by}).`,
-      default: `the DEFAULT of a column uses it (${p.by}).`,
-      partition: 'PARTITION BY of the table uses it.',
+      generated: `It's used in generated column expressions for ${p.by}.`,
+      default: `It's used in DEFAULT expressions for ${p.by}.`,
+      partition: "The table's PARTITION BY clause uses it.",
     };
-    return `"${p.column}" cannot be deleted: ${why[p.use ?? 'generated']}`;
+    return `Can't delete "${p.column}". ${why[p.use ?? 'generated']}`;
   },
   'error.not-utf8': (p) =>
-    `${p.file} is not UTF-8 (line ${p.line}), so it cannot be edited here. Save it as UTF-8.`,
+    `${p.file} is not UTF-8. The first error is on line ${p.line}. Save the file as UTF-8 to edit it here.`,
   'error.exists': (p) => `That name already exists: ${p.message}`,
   'error.network': 'The server did not answer.',
   'error.other': (p) => `Error: ${p.message}`,

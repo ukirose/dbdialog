@@ -8,6 +8,14 @@
 - A new table appears where it was written, not at the right of the diagram.
 - While a box is moved, it does not show its buttons, so its real size can be seen.
 
+### Fixed
+
+- Editing a file that wasn't UTF-8 permanently replaced every unreadable character with `U+FFFD` on save. You can still view the diagram, but you can't edit the file, undo changes, or create or apply suggested edits. `dbdialog lint`, `dbdialog mermaid`, and `dbdialog snapshot` now reject these files and exit with code `1`.
+- Renaming `date` to `held_on` could change `CAST(c AS DATE)` to `CAST(c AS held_on)`. DBdialog now updates only column references, including references it used to miss, such as `t.day`. The same rule prevents false errors in `dbdialog lint` and misplaced `CHECK` markers in the diagram.
+- Renaming a column left its old name in `PARTITION BY`. DBdialog now updates column references in `PARTITION BY` and `SUBPARTITION BY`, including those in `mysqldump` comments such as `/*!50100 PARTITION BY … */`. Partition names stay unchanged.
+- DBdialog now blocks deletions that used to leave invalid references in another column's `DEFAULT` expression or in `PARTITION BY` and tells you what uses the column. For generated columns, DBdialog already blocked deletion even if you answered yes to "Delete the constraints that use it as well?" DBdialog now asks only when deleting the constraints would let you delete the column.
+- Deleting the last column could erase a `--` comment on the previous line. Neighboring comments could also disappear when definitions shared a line or a line began with a comma. Deleting a column, key, or constraint now removes only that definition's own comments directly above it or after it on the same line.
+
 ## 0.2.0
 
 DBdialog is now made to be used beside a conversation with your agent, in a window about 680px wide, and you can comment to the agent on the diagram.
