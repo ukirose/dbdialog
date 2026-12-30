@@ -252,6 +252,8 @@ curl -X POST http://127.0.0.1:4321/api/ops -H 'Content-Type: application/json' -
 - One schema file per server.
 - `schema.sql` must be UTF-8. For other encodings, such as Shift_JIS or UTF-16, DBdialog shows the diagram but leaves every byte of the file unchanged. Saving edits could destroy characters. A banner explains why editing is disabled and gives the number of the first line with invalid UTF-8. Save the file as UTF-8 to edit it without restarting DBdialog. `dbdialog lint`, `dbdialog mermaid`, and `dbdialog snapshot` reject files that aren't UTF-8.
 - Renaming a column updates its uses in keys, foreign keys (in every table) and in `CHECK`, generated and `DEFAULT` expressions and the `PARTITION BY` clause of its table. It does not look into triggers or views.
+- In the column definition list, DBdialog ignores the contents of versioned comments except for `PARTITION BY`. For example, renaming `a` leaves `/*!80016 CONSTRAINT z CHECK (a > 0), */` unchanged. DBdialog also lets you drop `a` despite the reference.
+- With no columns listed in `PARTITION BY KEY ()`, MySQL partitions rows by the `PRIMARY KEY` or, if none exists, by a `UNIQUE KEY`. DBdialog prevents you from dropping a column in the `PRIMARY KEY` but lets you drop either key. MySQL rejects the resulting `schema.sql`.
 - Double quotes are read as strings (MySQL's default `sql_mode`; `ANSI_QUOTES` is not supported).
 
 ## Development
