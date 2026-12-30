@@ -15,6 +15,7 @@
 - Renaming a column left its old name in `PARTITION BY`. DBdialog now updates column references in `PARTITION BY` and `SUBPARTITION BY`, including those in `mysqldump` comments such as `/*!50100 PARTITION BY … */`. Partition names stay unchanged.
 - DBdialog now blocks deletions that used to leave invalid references in another column's `DEFAULT` expression or in `PARTITION BY` and tells you what uses the column. For generated columns, DBdialog already blocked deletion even if you answered yes to "Delete the constraints that use it as well?" DBdialog now asks only when deleting the constraints would let you delete the column.
 - Deleting the last column could erase a `--` comment on the previous line. Neighboring comments could also disappear when definitions shared a line or a line began with a comma. Deleting a column, key, or constraint now removes only that definition's own comments directly above it or after it on the same line.
+- If a coding agent or editor changed `schema.sql` just after you edited the diagram, the change could disappear from the diagram until the file changed again. The file stayed correct, and DBdialog now keeps the change visible.
 
 ## 0.2.0
 
