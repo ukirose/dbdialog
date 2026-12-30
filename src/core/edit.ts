@@ -1,6 +1,7 @@
 // Text edits and the small amount of layout knowledge needed to insert or
 // remove a line the way the file already writes things.
 
+import { lex } from './lexer';
 import type { Schema, Span, TableDef } from './model';
 import { displayWidth } from './sqltext';
 
@@ -53,19 +54,21 @@ function isCommentLine(line: string): boolean {
 }
 
 /**
- * Start of the full-line comments directly above the line starting at ls
- * (a blank line ends the block). Never goes above `floor`.
+ * Start of the full-line comments directly above the line starting at ls (a blank
+ * line ends the block). Never goes above `floor`, nor into a comment of several lines.
  */
 export function attachedCommentStart(src: string, ls: number, floor: number): number {
+  const lines = lex(src, floor, ls).findLast((t) => t.kind !== 'ws' && t.text.includes('\n'));
+  const top = lines?.end ?? floor;
   let start = ls;
-  while (start > floor) {
+  while (start > top) {
     const prevStart = lineStart(src, start - 1);
-    if (prevStart < floor) break;
+    if (prevStart < top) break;
     const line = src.slice(prevStart, start).replace(/\r?\n$/, '');
     if (!isCommentLine(line)) break;
     start = prevStart;
   }
-  return start;
+  return Math.max(start, top);
 }
 
 export interface Style {

@@ -615,6 +615,12 @@ describe('deleting a definition keeps the comments about the others', () => {
     ],
     // What MySQL runs in a versioned comment belongs to the column, never to the one before it.
     ['one with a versioned comment', 'b', '(a INT, b INT /*!80023 INVISIBLE */);\n', '(a INT);\n'],
+    [
+      'one with a versioned comment on the next line',
+      'b',
+      '(\n  b INT\n    /*!80023 INVISIBLE */, -- about b\n  id INT\n);\n',
+      '(\n  id INT\n);\n',
+    ],
   ])('%s', (_what, column, before, after) => {
     expect(applyOp(`CREATE TABLE t ${before}`, { op: 'column.delete', table: 't', column })).toBe(
       `CREATE TABLE t ${after}`,

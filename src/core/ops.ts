@@ -292,27 +292,64 @@ class Ctx {
     e.insert(prev.span.end, `${this.style.listSep}${text}`);
   }
 
+  /** Removes a definition, one comma and the comments about it. Those about its neighbors stay. */
   removeDef(e: Edits, t: TableDef, def: CreateDefinition): void {
     const src = this.src;
     const idx = this.defIndex(t, def);
     if (t.defs.length === 1) throw new OpError('invalid', 'a table needs at least one definition');
-    const isLast = idx === t.defs.length - 1;
-    const ls = lineStart(src, def.span.start);
-    const afterEnd = isLast ? def.span.end : (t.commas[idx] as number) + 1;
-    if (onlySpaces(src, ls, def.span.start) && restOfLineIsTrivia(src, afterEnd)) {
-      const floor = idx > 0 ? (t.commas[idx - 1] as number) + 1 : t.open + 1;
-      const start = Math.max(attachedCommentStart(src, ls, floor), floor);
-      e.remove({ start, end: nextLineStart(src, afterEnd) });
-      if (isLast) {
-        const comma = t.commas[idx - 1] as number;
-        e.remove({ start: comma, end: comma + 1 });
+    const { start } = def.span;
+    const [prev, next] = [t.defs[idx - 1], t.defs[idx + 1]];
+    const [before, after] = [t.commas[idx - 1], t.commas[idx]];
+    const comma = (at: number): Span => ({ start: at, end: at + 1 });
+    const isComment = (x: Token) => isTrivia(x) && x.kind !== 'ws';
+    const isBreak = (x: Token) => x.kind === 'ws' && x.text.includes('\n');
+
+    // Where its line starts and ends; null where a neighbor, "(" or ")" is on that line.
+    const above = lex(src, prev?.span.end ?? t.open + 1, start).findLast(isBreak);
+    const line = above ? lineStart(src, above.end) : null;
+    const behind = lex(src, def.span.end, next?.span.start ?? t.close);
+    // MySQL runs a versioned comment: /*!80023 INVISIBLE */ is a part of the column.
+    const end =
+      behind.findLast((x) => x.kind === 'exec_comment' && x.start < (after ?? t.close))?.end ??
+      def.span.end;
+    const below = behind.find((x) => isBreak(x) && x.start >= end);
+    const eol = below ? lineEnd(src, below.start) : null;
+    // "a INT, b INT, -- both": what stands behind the last of them is about both.
+    const shared = prev !== undefined && line === null;
+
+    const commaBehind = after !== undefined && eol !== null && after < eol;
+    // Some files write the commas in front: "  , b INT".
+    const inFront = before !== undefined && line !== null && before >= line && !commaBehind;
+    const floor = inFront ? (prev as CreateDefinition).span.end : (before ?? t.open) + 1;
+    const top = line === null ? start : attachedCommentStart(src, line, floor);
+
+    if (line !== null && eol !== null && onlySpaces(src, line, inFront ? before : start)) {
+      // It has its lines to itself.
+      e.remove({ start: top, end: nextLineStart(src, eol) });
+      if (after === undefined && !inFront) e.remove(comma(before as number));
+      // The next one has its comma in front, and is the first now.
+      if (after !== undefined && !inFront && !commaBehind) e.replace(comma(after), ' ');
+    } else if (next === undefined || after === undefined) {
+      // The last, with ")" or another definition on its line.
+      if (!shared && !inFront && lex(src, floor, top).some(isComment)) {
+        e.remove(comma(before as number));
+        e.remove({ start: top, end });
+      } else {
+        e.remove({ start: before as number, end });
       }
-      return;
-    }
-    if (!isLast) {
-      e.remove({ start: def.span.start, end: (t.defs[idx + 1] as CreateDefinition).span.start });
+    } else if (eol === null) {
+      const nextComment = behind.find((x) => isComment(x) && x.start > after);
+      e.remove({ start, end: nextComment?.start ?? next.span.start });
     } else {
-      e.remove({ start: t.commas[idx - 1] as number, end: def.span.end });
+      const own = !shared ? eol : commaBehind ? after : end;
+      if (!behind.some((x) => isComment(x) && x.start >= own)) {
+        e.remove({ start, end: next.span.start });
+      } else if (shared) {
+        e.remove({ start: before as number, end: own });
+      } else {
+        e.remove({ start, end: eol });
+        if (!commaBehind) e.replace(comma(after), ' ');
+      }
     }
   }
 
@@ -548,7 +585,7 @@ class Ctx {
     const floor = prev ? (prev.delimiter?.end ?? prev.span.end) : 0;
     const ls = lineStart(src, t.stmt.start);
     let start = onlySpaces(src, ls, t.stmt.start)
-      ? Math.max(attachedCommentStart(src, ls, floor), floor)
+      ? attachedCommentStart(src, ls, floor)
       : t.stmt.start;
     const endPos = t.stmt.delimiter?.end ?? t.stmt.contentEnd;
     let end = restOfLineIsTrivia(src, endPos) ? nextLineStart(src, endPos) : endPos;
