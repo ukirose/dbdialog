@@ -634,6 +634,31 @@ describe('deleting a definition keeps the comments about the others', () => {
   });
 });
 
+describe('a versioned comment that holds a definition of its own', () => {
+  const FRONT = '/*!80016 , CONSTRAINT z CHECK (a > 0) */';
+  const BACK = '/*!80016 CONSTRAINT z CHECK (a > 0), */';
+  const without = (column: string, sql: string) =>
+    applyOp(sql, { op: 'column.delete', table: 't', column });
+
+  it.each([
+    [`(\n  a INT,\n  b INT\n  ${FRONT}\n);`, `(\n  a INT\n  ${FRONT}\n);`],
+    [`(a INT, b INT ${FRONT}, c INT);`, `(a INT ${FRONT}, c INT);`],
+    [
+      `(\n  a INT, -- about a\n  b INT ${FRONT},\n  c INT\n);`,
+      `(\n  a INT -- about a\n   ${FRONT},\n  c INT\n);`,
+    ],
+    [`(\n  a INT\n  , b INT\n  ${FRONT}\n  , c INT\n);`, `(\n  a INT\n  ${FRONT}\n  , c INT\n);`],
+    [`(\n  a INT,\n  ${BACK}\n  b INT,\n  c INT\n);`, `(\n  a INT,\n  ${BACK}\n  \n  c INT\n);`],
+    [`(b INT, ${BACK} a INT);`, `( ${BACK} a INT);`],
+  ])('stays when the column beside it goes: %s', (before, after) => {
+    expect(without('b', `CREATE TABLE t ${before}\n`)).toBe(`CREATE TABLE t ${after}\n`);
+  });
+
+  it.each([`(b INT ${FRONT}, a INT);`, `(a INT, ${BACK} b INT);`])('is not broken: %s', (sql) => {
+    expect(() => without('b', `CREATE TABLE t ${sql}\n`)).toThrow(OpError);
+  });
+});
+
 describe('converting what MySQL 8.0 would ignore', () => {
   it('turns an inline REFERENCES into a table-level FOREIGN KEY with the same clause', () => {
     const src =
