@@ -380,7 +380,7 @@ class Ctx {
     return encodeString(value, quote);
   }
 
-  /** Renames the uses of a column inside an expression (CHECK, AS (…), DEFAULT (…)). */
+  /** Renames the uses of a column inside an expression (CHECK, AS (…), DEFAULT (…), PARTITION BY). */
   renameInExpr(e: Edits, s: Span, from: string, to: string): void {
     for (const tok of columnTokens(this.src, s)) {
       if (sameName(unquoteIdent(tok.text), from))
@@ -742,6 +742,7 @@ class Ctx {
       if (other.default && src[other.default.valueSpan.start] === '(')
         this.renameInExpr(e, other.default.valueSpan, c.name, to);
     }
+    for (const s of t.partitionBy) this.renameInExpr(e, s, c.name, to);
   }
 
   columnDelete(tableName: string, columnName: string, cascade: boolean): string | TextEdit[] {

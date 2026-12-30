@@ -159,6 +159,8 @@ export interface TableDef {
   options: TableOption[];
   /** PARTITION BY … or anything else after the options that is kept as text. */
   tail: Span | null;
+  /** What stands in the parentheses of PARTITION BY and SUBPARTITION BY, also in a versioned comment. */
+  partitionBy: Span[];
   hasErrors: boolean;
 }
 

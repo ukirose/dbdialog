@@ -146,6 +146,9 @@ const ACTIONS: Record<string, RefAction> = {
   'NO ACTION': 'NO ACTION',
 };
 
+/** What can follow the table options. */
+const TAIL_STARTS = ['PARTITION', 'IGNORE', 'REPLACE', 'AS', 'SELECT', 'WITH'];
+
 const CONSTRAINT_STARTS = [
   'CONSTRAINT',
   'PRIMARY',
@@ -656,7 +659,7 @@ class TableParser {
     while (!cur.done) {
       if (cur.acceptPunct(',')) continue;
       const optStart = cur.pos();
-      if (cur.isAny(['PARTITION', 'IGNORE', 'REPLACE', 'AS', 'SELECT', 'WITH'])) {
+      if (cur.isAny(TAIL_STARTS)) {
         tail = span(optStart, lastEnd);
         break;
       }
@@ -783,9 +786,38 @@ class TableParser {
       comment,
       options,
       tail,
+      partitionBy: partitionBy(this.src, close.end, stmt.end),
       hasErrors,
     };
   }
+}
+
+/** The tokens that MySQL runs, also those in versioned comments, which start with "/*!50100". */
+function executed(src: string, start: number, end: number): Token[] {
+  return lex(src, start, end).flatMap((t) => {
+    if (t.kind !== 'exec_comment') return isTrivia(t) ? [] : [t];
+    const mark = /^\/\*!\d*/.exec(t.text)?.[0] ?? '';
+    return executed(src, t.start + mark.length, t.end - 2);
+  });
+}
+
+/** What stands in the parentheses of PARTITION BY and SUBPARTITION BY, as far as it can be read. */
+function partitionBy(src: string, start: number, end: number): Span[] {
+  const cur = new Cursor(executed(src, start, end), end);
+  const spans: Span[] = [];
+  while (!cur.done && !cur.isAny(TAIL_STARTS)) cur.next();
+  try {
+    while (cur.accept('PARTITION', 'BY') || cur.accept('SUBPARTITION', 'BY')) {
+      // [LINEAR] HASH, KEY ALGORITHM = 1, RANGE COLUMNS…
+      while (!cur.done && !cur.isPunct('(')) cur.next();
+      const { open, close } = cur.balanced();
+      spans.push(span(open.end, close.start));
+      if (cur.accept('PARTITIONS')) cur.next();
+    }
+  } catch (e) {
+    if (!(e instanceof ParseError)) throw e;
+  }
+  return spans;
 }
 
 function inlineKey(kind: 'primary' | 'unique', col: ColumnDef, s: Span): KeyDef {
