@@ -261,6 +261,11 @@ describe('a schema file that is not UTF-8', () => {
     expect(file.state()).toMatchObject({ notUtf8: null });
   });
 
+  it('says the first line that is not, also when a U+FFFD stands above it', () => {
+    save(Buffer.concat([Buffer.from('-- \ufffd\n'), shiftJis]));
+    expect(file.state()).toMatchObject({ notUtf8: 4 });
+  });
+
   it('takes no suggestion, new or waiting, until it is UTF-8 again', async () => {
     const made = await post('/api/threads', { ops: [addComment] });
     const id = made.body.threads[0]?.id;
