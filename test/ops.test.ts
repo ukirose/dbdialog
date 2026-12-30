@@ -782,6 +782,9 @@ describe('refusals', () => {
       ['a INT, b INT AS (a + 1), c INT AS (t.a) STORED', '', 'generated', 'b, c'],
       ['a INT, b INT', ' PARTITION BY HASH (a) PARTITIONS 2', 'partition', 't'],
       ['a INT, b INT', '\n/*!50100 PARTITION BY KEY (b,a)\nPARTITIONS 2 */', 'partition', 't'],
+      // Without columns it takes the primary key.
+      ['a INT PRIMARY KEY, b INT', ' PARTITION BY KEY () PARTITIONS 2', 'partition', 't'],
+      ['a INT, b INT, PRIMARY KEY (b, a)', ' PARTITION BY KEY () PARTITIONS 2', 'partition', 't'],
     ])('%s%s', (columns, tail, use, by) => {
       const sql = `CREATE TABLE t (${columns}, d INT)${tail};\n`;
       for (const cascade of [false, true]) {
