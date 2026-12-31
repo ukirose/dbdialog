@@ -40,3 +40,16 @@ Use `npm ci`, not `npm install`: some versions of npm rewrite
 
 After a change to the packages the page bundles, run `npm run notices`. It
 rewrites `THIRD-PARTY-NOTICES.md`, and CI checks it.
+
+## Release
+
+1. Set the version with `npm version <version> --no-git-tag-version`, add it to
+   `CHANGELOG.md`, and merge both through a pull request.
+2. Run the **Publish** workflow by hand on `main`. It runs the checks and packs
+   the package, but publishes nothing.
+3. Publish a GitHub release on `main` with the new tag `v<version>`. The same
+   workflow then publishes the package to npm.
+
+npm trusts this workflow (`.github/workflows/publish.yml`, environment `npm`), so
+there is no npm token. If only the job **Publish to npm** fails, run the failed
+job again.
